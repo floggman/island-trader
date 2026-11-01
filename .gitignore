@@ -1,0 +1,17 @@
+node_modules/
+dist/
+dist-2d/
+island-trader/
+hosting/
+*.zip
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.local
+.vscode/
+.idea/
+*.log
+coverage/
+.turbo/
+.cache/
