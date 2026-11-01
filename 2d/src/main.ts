@@ -475,6 +475,15 @@ function confirmTouch(kind: string, id: string, run: () => void): void {
   });
 }
 
+function canContinueRoadBuild(): boolean {
+  if (!engine || !isHumanTurn() || engine.isSetupTurn() || engine.state.phase !== 'main') return false;
+  const p = engine.currentPlayer();
+  if (p.roadsLeft <= 0) return false;
+  if (engine.validRoadSpots(p.id).length === 0) return false;
+  if (engine.state.freeRoads > 0) return true;
+  return canAfford(p.id, { wood: 1, brick: 1 });
+}
+
 function enterSettlementPlacement(): void {
   if (!engine || !isHumanTurn()) {
     exitMode();
@@ -491,7 +500,6 @@ function enterSettlementPlacement(): void {
     return;
   }
   mode = 'settlement';
-  closeSheet();
   info.textContent = 'Klicke einen grünen Punkt für deine Siedlung.';
   app.view.showVertexMarkers(spots, markerLabels(spots));
   app.setInteractive(app.view.markerMeshes, (obj) => {
@@ -524,7 +532,6 @@ function enterCityPlacement(): void {
     return;
   }
   mode = 'city';
-  closeSheet();
   info.textContent = 'Klicke eine Siedlung für deine Stadt.';
   app.view.showVertexMarkers(spots);
   app.setInteractive(app.view.markerMeshes, (obj) => {
@@ -555,7 +562,6 @@ function enterRoadPlacement(): void {
     return;
   }
   mode = 'road';
-  closeSheet();
   info.textContent = 'Klicke einen grünen Balken für deine Straße.';
   app.view.showEdgeMarkers(spots);
   app.setInteractive(app.view.markerMeshes, (obj) => {
@@ -572,14 +578,7 @@ function enterRoadPlacement(): void {
       exitMode();
       afterStateChange();
       if (engine!.isSetupTurn() && isHumanTurn()) enterSettlementPlacement();
-      else if (
-        !engine!.isSetupTurn() &&
-        engine!.state.freeRoads > 0 &&
-        engine!.state.phase === 'main' &&
-        isHumanTurn()
-      ) {
-        enterRoadPlacement();
-      }
+      else if (canContinueRoadBuild()) enterRoadPlacement();
     }));
   });
 }
