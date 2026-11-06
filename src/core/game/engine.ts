@@ -14,6 +14,7 @@ import {
   GameState,
   PIECE_STOCK,
   PlayerState,
+  PlayerStats,
   VP_TO_WIN_OPTIONS,
 } from './types';
 import { buildVertexGraph, longestRoadLength } from './longestRoad';
@@ -35,6 +36,17 @@ function formatResBundle(bundle: Partial<Record<ResourceType, number>>): string 
 
 function emptyResources(): Record<ResourceType, number> {
   return { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+}
+
+export function emptyPlayerStats(): PlayerStats {
+  return {
+    produced: emptyResources(),
+    blocked: emptyResources(),
+    bankTrades: 0,
+    playerTrades: 0,
+    stealsMade: 0,
+    stealsSuffered: 0,
+  };
 }
 
 function makePlayer(id: number, cfg?: PlayerConfig): PlayerState {
@@ -110,6 +122,7 @@ export class GameEngine {
       lastProduction: [],
       productionTotals: emptyResources(),
       blockedProduction: emptyResources(),
+      playerStats: players.map(() => emptyPlayerStats()),
       lastTrade: null,
       lastPlayerTrade: null,
       pendingTradeOffer: null,
@@ -135,6 +148,10 @@ export class GameEngine {
   loadSnapshot(snap: EngineSnapshot): void {
     if (snap.version !== 1) throw new Error('Unbekannte Spielstand-Version');
     (this as { state: GameState }).state = structuredClone(snap.state);
+    // Saves from before per-player statistics existed
+    if (!Array.isArray(this.state.playerStats)) {
+      this.state.playerStats = this.state.players.map(() => emptyPlayerStats());
+    }
     this.rng.setState(snap.rng);
     this.devDeck = snap.devDeck.slice();
     this.calmFirstRound = snap.calmFirstRound;
@@ -321,6 +338,7 @@ export class GameEngine {
     p.resources[give] -= ratio;
     p.resources[receive] += 1;
     this.s.lastTrade = { player, give, receive, ratio };
+    this.s.playerStats[player].bankTrades++;
     this.log(`${p.name} tauscht ${ratio}× ${RES_LABEL[give]} gegen 1× ${RES_LABEL[receive]}`);
   }
 
@@ -367,6 +385,8 @@ export class GameEngine {
       tp.resources[r] += g;
     }
     this.s.playerTradeResolvedThisTurn = true;
+    this.s.playerStats[from].playerTrades++;
+    this.s.playerStats[to].playerTrades++;
     this.s.lastPlayerTrade = { from, to, give: { ...give }, receive: { ...receive } };
     this.log(
       `${fp.name} handelt mit ${tp.name}: ${formatResBundle(give)} ↔ ${formatResBundle(receive)}`
@@ -580,10 +600,12 @@ export class GameEngine {
         const amount = building.city ? 2 : 1;
         if (blocked) {
           this.s.blockedProduction[res] += amount;
+          this.s.playerStats[building.player].blocked[res] += amount;
           continue;
         }
         this.s.players[building.player].resources[res] += amount;
         this.s.productionTotals[res] += amount;
+        this.s.playerStats[building.player].produced[res] += amount;
         const existing = this.s.lastProduction.find(
           (p) => p.hex === hk && p.player === building.player && p.resource === res
         );
@@ -650,6 +672,8 @@ export class GameEngine {
     v.resources[res]--;
     thief.resources[res]++;
     this.s.lastSteal = { thief: thief.id, victim, resource: res };
+    this.s.playerStats[thief.id].stealsMade++;
+    this.s.playerStats[victim].stealsSuffered++;
     const icon = RES_ICON[res];
     if (thief.id === 0) this.log(`Du klaust ${v.name} 1× ${icon} ${RES_LABEL[res]}`);
     else if (victim === 0) this.log(`${thief.name} klaut dir 1× ${icon} ${RES_LABEL[res]}`);

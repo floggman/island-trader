@@ -2,10 +2,11 @@ import type { GameEngine } from '../core/game/engine';
 import { summarizeDiceRolls, summarizeResourceProduction } from '../core/game/diceStats';
 import { RES_ICON, RES_LABEL } from './resLabels';
 import type { ResourceType } from '../core';
+import type { DiceRollRecord } from '../core/game/types';
 
 type EngineGetter = () => GameEngine | null;
 
-const RES_BAR: Record<ResourceType, string> = {
+export const RES_BAR: Record<ResourceType, string> = {
   wood: '#2d6a4f',
   brick: '#b4533c',
   sheep: '#7dae58',
@@ -17,23 +18,11 @@ function pct(n: number): string {
   return `${Math.round(n * 100)}%`;
 }
 
-function renderDiceStats(engine: GameEngine | null): void {
-  const body = document.getElementById('dice-stats-body');
-  if (!body) return;
-
-  if (!engine) {
-    body.innerHTML = '<p class="dice-stats-empty">Noch kein Spiel gestartet.</p>';
-    return;
-  }
-
-  const { total, bySum } = summarizeDiceRolls(engine.state.rollHistory);
-  if (!total) {
-    body.innerHTML = '<p class="dice-stats-empty">Noch keine Würfe in diesem Spiel.</p>';
-    return;
-  }
-
+/** Histogram of dice sums (actual vs. expected), shared with the game-over screen */
+export function diceBarsHTML(history: readonly DiceRollRecord[]): string {
+  const { bySum } = summarizeDiceRolls(history);
   const maxCount = Math.max(1, ...bySum.map((s) => s.count));
-  const bars = bySum
+  return bySum
     .map((s) => {
       const height = Math.round((s.count / maxCount) * 100);
       const expected = Math.round(s.expectedShare * 100);
@@ -50,6 +39,25 @@ function renderDiceStats(engine: GameEngine | null): void {
         </div>`;
     })
     .join('');
+
+}
+
+function renderDiceStats(engine: GameEngine | null): void {
+  const body = document.getElementById('dice-stats-body');
+  if (!body) return;
+
+  if (!engine) {
+    body.innerHTML = '<p class="dice-stats-empty">Noch kein Spiel gestartet.</p>';
+    return;
+  }
+
+  const { total } = summarizeDiceRolls(engine.state.rollHistory);
+  if (!total) {
+    body.innerHTML = '<p class="dice-stats-empty">Noch keine Würfe in diesem Spiel.</p>';
+    return;
+  }
+
+  const bars = diceBarsHTML(engine.state.rollHistory);
 
   const res = summarizeResourceProduction(engine.state.productionTotals, engine.state.blockedProduction);
   const maxProduced = Math.max(1, ...res.byResource.map((s) => s.produced));

@@ -25,6 +25,22 @@ export interface PlayerState {
   citiesLeft: number;
 }
 
+/** Per-player counters for the end-of-game statistics */
+export interface PlayerStats {
+  /** Resources received from dice rolls (not setup, trades or cards) */
+  produced: Record<ResourceType, number>;
+  /** Dice production that the robber blocked for this player */
+  blocked: Record<ResourceType, number>;
+  /** Bank and harbor trades */
+  bankTrades: number;
+  /** Completed trades with other players (counted for both sides) */
+  playerTrades: number;
+  /** Robber steals this player made */
+  stealsMade: number;
+  /** Times this player was robbed */
+  stealsSuffered: number;
+}
+
 export interface Building {
   player: number;
   city: boolean;
@@ -66,6 +82,8 @@ export interface GameState {
   productionTotals: Record<ResourceType, number>;
   /** Production that dice would have given, but the robber blocked */
   blockedProduction: Record<ResourceType, number>;
+  /** Per-player statistics, indexed by player id */
+  playerStats: PlayerStats[];
   /** Last bank trade (for animations); cleared by UI after playing */
   lastTrade: { player: number; give: ResourceType; receive: ResourceType; ratio: number } | null;
   /** Last player trade (for animations); cleared by UI after playing */

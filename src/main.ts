@@ -34,6 +34,7 @@ import { createTradeHand, highlightTradeHand, resourceChoiceLabel } from './ui/t
 import { audio } from './audio/sound';
 import { initHelp } from './ui/help';
 import { initDiceStats, refreshDiceStatsIfOpen } from './ui/diceStats';
+import { initGameOverStats, openGameOverStats, closeGameOverStats } from './ui/gameOverStats';
 import { initPlayerStatus, openPlayerStatus, refreshPlayerStatusIfOpen } from './ui/playerStatus';
 import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards, devCardHTML } from './ui/devCards';
 import './ui/cards/cards.css';
@@ -917,13 +918,27 @@ function renderHUD(): void {
     const wasHidden = banner.style.display !== 'block';
     banner.style.display = 'block';
     banner.innerHTML = `🏆 ${w.name} gewinnt!<br><small>${engine.totalVP(w.id)} Siegpunkte</small><br>`;
+    const row = document.createElement('div');
+    row.className = 'banner-actions';
+    const stats = document.createElement('button');
+    stats.textContent = '📊 Statistik';
+    stats.addEventListener('click', () => {
+      audio.play('click');
+      openGameOverStats();
+    });
     const again = document.createElement('button');
     again.textContent = '🎮 Neues Spiel';
     again.className = 'primary';
-    again.style.marginTop = '0.8rem';
     again.addEventListener('click', showStartScreen);
-    banner.appendChild(again);
-    if (wasHidden) audio.play('win');
+    row.append(stats, again);
+    banner.appendChild(row);
+    if (wasHidden) {
+      audio.play('win');
+      // Let the win banner land before the statistics slide in
+      window.setTimeout(() => {
+        if (engine?.state.winner !== null) openGameOverStats();
+      }, 1400);
+    }
   } else {
     $('banner').style.display = 'none';
   }
@@ -1972,6 +1987,7 @@ function showStartScreen(): void {
   info.textContent = '';
   $('start-backdrop').style.display = 'flex';
   $('banner').style.display = 'none';
+  closeGameOverStats();
   syncVpSelect();
   syncDifficultySelects();
   syncPlayerNameInput();
@@ -2335,6 +2351,7 @@ window.visualViewport?.addEventListener('scroll', onViewportChange);
     closeAppMenu();
     audio.play('click');
   });
+  initGameOverStats(() => engine, showStartScreen, () => audio.play('click'));
   initPlayerStatus(() => engine, () => {
     closeAppMenu();
     audio.play('click');
