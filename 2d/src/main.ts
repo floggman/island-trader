@@ -676,6 +676,7 @@ function devCardFlash(opts: {
   layer.querySelectorAll('.dev-card-flash').forEach((el) => el.remove());
   const card = document.createElement('div');
   card.className = `dev-card-flash${opts.type === 'back' ? ' back' : ''}`;
+  if (opts.name) card.dataset.card = opts.name.toLowerCase().replaceAll(' ', '-');
   if (opts.type === 'back') {
     card.innerHTML = `<span class="dcf-corner">🧭</span>${opts.label ? `<span class="dcf-name">${opts.label}</span>` : ''}<span class="dcf-corner br">🧭</span>`;
   } else {
@@ -1299,11 +1300,16 @@ function renderHUD(): void {
         any = true;
         const info = DEV_CARD_INFO[type];
         const row = document.createElement('div');
-        row.className = 'hand-card';
-        const left = document.createElement('span');
-        left.textContent = `${info.icon} ${info.name} ×${nReady + nFresh}`;
+        row.className = `hand-card hand-card-${type}`;
+        const icon = document.createElement('span');
+        icon.className = 'hand-card-icon';
+        icon.textContent = info.icon;
+        const copy = document.createElement('span');
+        copy.className = 'hand-card-copy';
+        const title = document.createElement('strong');
+        title.textContent = info.name;
         const right = document.createElement('span');
-        right.className = 'muted';
+        right.className = 'hand-card-meta';
         right.textContent =
           type === 'victoryPoint'
             ? 'zählt sofort'
@@ -1312,7 +1318,11 @@ function renderHUD(): void {
               : nFresh
                 ? `${nReady} bereit · ${nFresh} neu`
                 : 'bereit';
-        row.append(left, right);
+        copy.append(title, right);
+        const count = document.createElement('span');
+        count.className = 'hand-card-count';
+        count.textContent = `×${nReady + nFresh}`;
+        row.append(icon, copy, count);
         hand.appendChild(row);
       }
       if (!any) {

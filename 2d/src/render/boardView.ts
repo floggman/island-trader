@@ -436,10 +436,25 @@ export class BoardView {
   private drawHex(ctx: CanvasRenderingContext2D, entry: HexEntry): void {
     const s = 0.2 + entry.rise * 0.8;
     const hover = this.hoverHex === entry.hex ? 1.03 : 1;
+    const isHovered = this.hoverHex === entry.hex;
     ctx.save();
     ctx.translate(entry.x, entry.y);
     ctx.scale(s * hover, s * hover);
     ctx.globalAlpha = entry.rise;
+
+    // Layered tile treatment: a soft drop shadow, a dark cut edge and an
+    // inset highlight make the hexes read as physical game tiles instead of
+    // flat color patches, especially on small mobile screens.
+    ctx.save();
+    ctx.translate(0.035, 0.075);
+    pathHex(ctx, 0, 0, HEX_R * 1.015);
+    ctx.fillStyle = isHovered ? 'rgba(5, 18, 23, 0.48)' : 'rgba(5, 18, 23, 0.34)';
+    ctx.fill();
+    ctx.restore();
+
+    pathHex(ctx, 0, 0, HEX_R * 1.025);
+    ctx.fillStyle = 'rgba(20, 30, 30, 0.72)';
+    ctx.fill();
 
     pathHex(ctx, 0, 0, HEX_R);
     ctx.fillStyle = TERRAIN_COLORS[entry.hex.terrain];
@@ -454,16 +469,43 @@ export class BoardView {
       ctx.restore();
     }
 
+    // A subtle glassy wash preserves the texture while adding depth and a
+    // consistent light direction across every terrain type.
+    pathHex(ctx, 0, 0, HEX_R * 0.965);
+    const sheen = ctx.createLinearGradient(-0.7, -0.85, 0.7, 0.85);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
+    sheen.addColorStop(0.34, 'rgba(255, 255, 255, 0.035)');
+    sheen.addColorStop(1, 'rgba(8, 18, 20, 0.22)');
+    ctx.fillStyle = sheen;
+    ctx.fill();
+
+    pathHex(ctx, 0, 0, HEX_R * 0.968);
+    ctx.strokeStyle = isHovered ? 'rgba(255, 249, 208, 0.82)' : 'rgba(255, 247, 214, 0.38)';
+    ctx.lineWidth = isHovered ? 0.055 : 0.035;
+    ctx.stroke();
+
     pathHex(ctx, 0, 0, HEX_R);
-    ctx.strokeStyle = 'rgba(40, 28, 16, 0.38)';
-    ctx.lineWidth = 0.045;
+    ctx.strokeStyle = isHovered ? 'rgba(255, 221, 117, 0.95)' : 'rgba(32, 24, 16, 0.62)';
+    ctx.lineWidth = isHovered ? 0.07 : 0.05;
     ctx.stroke();
 
     if (entry.hex.terrain !== 'desert' && entry.hex.numberToken !== null) {
       const token = tokenCanvas(entry.hex.numberToken);
       const tr = 0.34;
       const blocked = `${entry.hex.coord.q},${entry.hex.coord.r}` === this.robberKey;
+      ctx.save();
+      ctx.translate(0.025, 0.04);
+      ctx.beginPath();
+      ctx.arc(0, 0, tr * 1.04, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(18, 15, 12, 0.38)';
+      ctx.fill();
+      ctx.restore();
       ctx.drawImage(token, -tr, -tr, tr * 2, tr * 2);
+      ctx.beginPath();
+      ctx.arc(-tr * 0.14, -tr * 0.17, tr * 0.73, Math.PI * 1.05, Math.PI * 1.68);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.lineWidth = 0.025;
+      ctx.stroke();
       if (blocked) {
         ctx.fillStyle = 'rgba(40, 36, 32, 0.45)';
         ctx.beginPath();

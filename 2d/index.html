@@ -877,13 +877,39 @@
         margin-bottom: 0.5rem;
       }
       .hand-card {
-        font-size: 0.78rem;
-        padding: 0.35rem 0.45rem;
-        border-radius: 8px;
-        background: rgba(8, 20, 28, 0.45);
-        display: flex; justify-content: space-between; gap: 0.4rem;
+        position: relative; overflow: hidden;
+        min-height: 3.25rem; padding: 0.42rem 0.55rem;
+        border-radius: 11px;
+        background: linear-gradient(135deg, rgba(37, 61, 73, .92), rgba(8, 20, 28, .88));
+        border: 1px solid rgba(232, 196, 92, .34);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 5px 12px rgba(0,0,0,.16);
+        display: grid; grid-template-columns: 2rem 1fr auto; align-items: center; gap: 0.5rem;
       }
-      .hand-card .muted { opacity: 0.65; font-size: 0.7rem; }
+      .hand-card::after {
+        content: ''; position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(125deg, rgba(255,255,255,.11), transparent 34%, rgba(0,0,0,.12));
+      }
+      .hand-card-icon {
+        position: relative; z-index: 1; display: grid; place-items: center;
+        width: 1.9rem; height: 2.25rem; border-radius: 7px;
+        background: rgba(10, 22, 29, .48); border: 1px solid rgba(255,245,210,.32);
+        font-size: 1.15rem; box-shadow: inset 0 1px rgba(255,255,255,.12);
+      }
+      .hand-card-copy, .hand-card-count { position: relative; z-index: 1; }
+      .hand-card-copy { display: flex; flex-direction: column; min-width: 0; }
+      .hand-card-copy strong { font-size: .79rem; color: #fff5d8; letter-spacing: .01em; }
+      .hand-card-meta { opacity: .67; font-size: .66rem; margin-top: .1rem; }
+      .hand-card-count { color: #f1cf63; font-weight: 800; font-size: .9rem; }
+      .hand-card-knight { border-color: rgba(220, 92, 92, .55); }
+      .hand-card-knight .hand-card-icon { background: rgba(130, 39, 47, .5); }
+      .hand-card-victoryPoint { border-color: rgba(241, 207, 99, .62); }
+      .hand-card-victoryPoint .hand-card-icon { background: rgba(137, 98, 22, .52); }
+      .hand-card-roadBuilding { border-color: rgba(188, 148, 106, .52); }
+      .hand-card-roadBuilding .hand-card-icon { background: rgba(104, 72, 43, .52); }
+      .hand-card-yearOfPlenty { border-color: rgba(110, 192, 157, .52); }
+      .hand-card-yearOfPlenty .hand-card-icon { background: rgba(35, 111, 83, .5); }
+      .hand-card-monopoly { border-color: rgba(151, 125, 224, .56); }
+      .hand-card-monopoly .hand-card-icon { background: rgba(80, 52, 132, .52); }
       .dice-stats-empty { opacity: 0.75; margin: 0.2rem 0; }
       .dice-stats-meta {
         margin: 0 0 0.65rem; font-size: 0.78rem; opacity: 0.72;
@@ -1236,19 +1262,29 @@
       .dev-card-flash {
         width: 132px; height: 186px; border-radius: 12px; position: relative;
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem;
-        background: linear-gradient(160deg, #173042 0%, #0e1e2a 70%);
-        border: 2px solid rgba(212, 175, 55, 0.55);
-        box-shadow: 0 18px 50px rgba(0,0,0,0.6), 0 0 26px rgba(212,175,55,0.22), inset 0 1px 0 rgba(255,255,255,0.09);
+        background: linear-gradient(145deg, #294c5a 0%, #102631 58%, #09161e 100%);
+        border: 2px solid rgba(241, 207, 99, 0.72);
+        box-shadow: 0 18px 50px rgba(0,0,0,0.6), 0 0 26px rgba(212,175,55,0.25), inset 0 1px 0 rgba(255,255,255,0.16);
         transform: scale(0.72) rotate(-3deg); opacity: 0;
         transition: transform .38s cubic-bezier(.22,.9,.3,1.2), opacity .3s ease;
         will-change: transform, opacity;
       }
+      .dev-card-flash::before {
+        content: ''; position: absolute; inset: 7px; border-radius: 8px;
+        border: 1px solid rgba(255,246,207,.42); pointer-events: none;
+        background: linear-gradient(120deg, rgba(255,255,255,.11), transparent 28%, transparent 72%, rgba(0,0,0,.16));
+      }
+      .dev-card-flash::after {
+        content: '✦'; position: absolute; top: 18px; right: 19px;
+        color: rgba(255,239,172,.62); font-size: .82rem; pointer-events: none;
+      }
       .dev-card-flash.show { transform: scale(1) rotate(0deg); opacity: 1; }
-      .dev-card-flash .dcf-icon { font-size: 3rem; line-height: 1; filter: drop-shadow(0 3px 8px rgba(0,0,0,.5)); }
+      .dev-card-flash .dcf-face { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: .45rem; }
+      .dev-card-flash .dcf-icon { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; font-size: 2.8rem; line-height: 1; background: radial-gradient(circle at 32% 25%, rgba(255,255,255,.27), rgba(10,25,34,.55)); border: 1px solid rgba(255,245,210,.45); filter: drop-shadow(0 3px 8px rgba(0,0,0,.5)); }
       .dev-card-flash .dcf-name { font-family: var(--font-display); font-weight: 700; font-size: 0.95rem; color: #f3ecd8; letter-spacing: .02em; }
       .dev-card-flash .dcf-sub { font-size: 0.68rem; color: rgba(232,228,216,.72); font-family: var(--font-display); }
-      .dev-card-flash .dcf-corner { position: absolute; top: 7px; left: 9px; font-size: .7rem; opacity: .8; }
-      .dev-card-flash .dcf-corner.br { top: auto; left: auto; bottom: 7px; right: 9px; transform: rotate(180deg); }
+      .dev-card-flash .dcf-corner { position: absolute; z-index: 1; top: 13px; left: 15px; font-size: .7rem; opacity: .8; }
+      .dev-card-flash .dcf-corner.br { top: auto; left: auto; bottom: 13px; right: 15px; transform: rotate(180deg); }
       .dev-card-flash.back .dcf-face { display: none; }
       .dev-card-flash.back {
         background:
