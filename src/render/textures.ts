@@ -1,229 +1,33 @@
-import * as THREE from 'three';
-import { TerrainType } from '../core';
+import type { TerrainType } from '../core';
 
-export const TERRAIN_COLORS: Record<TerrainType, number> = {
-  forest: 0x2a6b4e,
-  hills: 0xb4533c,
-  pasture: 0x7dae58,
-  fields: 0xe8c45c,
-  mountains: 0x8b95a8,
-  desert: 0xe2c394,
-  sea: 0x5ec8e0,
+export const TERRAIN_COLORS: Record<TerrainType, string> = {
+  forest: '#2a6b4e',
+  hills: '#b4533c',
+  pasture: '#7dae58',
+  fields: '#e8c45c',
+  mountains: '#8b95a8',
+  desert: '#e2c394',
+  sea: '#5ec8e0',
 };
 
-/** Horizon / fog — bright cartoon sky */
-export const SKY_COLOR = 0xa8d8f0;
-export const FOG_COLOR = 0xa8dff0;
+export const PORT_RIM: Record<string, string> = {
+  wood: '#2d6a4f',
+  brick: '#b2533a',
+  sheep: '#7a9e4a',
+  wheat: '#d4a017',
+  ore: '#6d7a90',
+  generic: '#c9a227',
+};
 
 const TOKEN_DOTS = (n: number): number => 6 - Math.abs(7 - n);
 
-function canvasTexture(
-  size: number,
-  draw: (ctx: CanvasRenderingContext2D) => void,
-  height = size,
-): THREE.CanvasTexture {
+function makeCanvas(size: number, draw: (ctx: CanvasRenderingContext2D) => void, height = size): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = height;
   draw(canvas.getContext('2d')!);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.anisotropy = 8;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  return canvas;
 }
-
-/** Vertical gradient for a sky dome (v=1 = zenith). */
-export function skyGradientTexture(): THREE.CanvasTexture {
-  const tex = canvasTexture(8, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#4a9fd8');
-    g.addColorStop(0.36, '#8ec8ea');
-    g.addColorStop(0.58, '#d2e8f2');
-    g.addColorStop(0.74, '#f0ddc0');
-    g.addColorStop(0.88, '#7eb8b0');
-    g.addColorStop(1, '#1a4d58');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 8, 256);
-  }, 256);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  return tex;
-}
-
-export function sandTexture(): THREE.CanvasTexture {
-  return canvasTexture(256, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#e8d5a8');
-    g.addColorStop(0.55, '#d9c08a');
-    g.addColorStop(1, '#c9a86e');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 900; i++) {
-      const x = (i * 67 + 13) % 256;
-      const y = (i * 41 + 29) % 256;
-      const a = 0.04 + (i % 5) * 0.02;
-      ctx.fillStyle = i % 3 === 0 ? `rgba(255,245,220,${a})` : `rgba(140,110,60,${a})`;
-      ctx.fillRect(x, y, 1 + (i % 2), 1);
-    }
-    ctx.strokeStyle = 'rgba(180, 140, 80, 0.18)';
-    ctx.lineWidth = 2;
-    for (let y = 18; y < 256; y += 36) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.bezierCurveTo(80, y - 8, 170, y + 10, 256, y);
-      ctx.stroke();
-    }
-  });
-}
-
-export function woodPlankTexture(): THREE.CanvasTexture {
-  return canvasTexture(256, (ctx) => {
-    ctx.fillStyle = '#5a3a22';
-    ctx.fillRect(0, 0, 256, 256);
-    const plankH = 42;
-    for (let row = 0; row < 7; row++) {
-      const y = row * plankH;
-      ctx.fillStyle = row % 2 === 0 ? '#6b4428' : '#5c3b20';
-      ctx.fillRect(0, y, 256, plankH - 2);
-      ctx.fillStyle = 'rgba(30, 16, 8, 0.35)';
-      ctx.fillRect(0, y + plankH - 3, 256, 3);
-      ctx.strokeStyle = 'rgba(90, 55, 28, 0.45)';
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 4; i++) {
-        const x = 20 + i * 70 + (row % 2) * 12;
-        ctx.beginPath();
-        ctx.moveTo(x, y + 4);
-        ctx.quadraticCurveTo(x + 8, y + 20, x - 4, y + plankH - 6);
-        ctx.stroke();
-      }
-    }
-  });
-}
-
-/** Dice pip face (1–6) for BoxGeometry materials */
-export function diceFaceTexture(n: number): THREE.CanvasTexture {
-  const pips: Array<Array<[number, number]>> = [
-    [],
-    [[0.5, 0.5]],
-    [[0.28, 0.28], [0.72, 0.72]],
-    [[0.28, 0.28], [0.5, 0.5], [0.72, 0.72]],
-    [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72], [0.72, 0.72]],
-    [[0.28, 0.28], [0.72, 0.28], [0.5, 0.5], [0.28, 0.72], [0.72, 0.72]],
-    [[0.28, 0.28], [0.72, 0.28], [0.28, 0.5], [0.72, 0.5], [0.28, 0.72], [0.72, 0.72]],
-  ];
-  const dots = pips[n] ?? [];
-  return canvasTexture(128, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0, '#fffaf0');
-    g.addColorStop(1, '#e8dcc8');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = 'rgba(160, 140, 110, 0.55)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(5, 5, 118, 118);
-    ctx.fillStyle = n === 1 ? '#c1121f' : '#1b2433';
-    for (const [x, y] of dots) {
-      ctx.beginPath();
-      ctx.arc(x * 128, y * 128, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = n === 1 ? 'rgba(255,200,200,0.35)' : 'rgba(255,255,255,0.18)';
-      ctx.beginPath();
-      ctx.arc(x * 128 - 3, y * 128 - 3, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = n === 1 ? '#c1121f' : '#1b2433';
-    }
-  });
-}
-
-export function tokenTexture(n: number): THREE.CanvasTexture {
-  const red = n === 6 || n === 8;
-  const dots = TOKEN_DOTS(n);
-  return canvasTexture(256, (ctx) => {
-    ctx.fillStyle = red ? '#9b1c1c' : '#f3ead8';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.beginPath();
-    ctx.arc(128, 128, 122, 0, Math.PI * 2);
-    ctx.fillStyle = red ? '#c1121f' : '#f7f1e4';
-    ctx.fill();
-    ctx.strokeStyle = red ? '#7a1010' : '#c9a227';
-    ctx.lineWidth = 14;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(128, 128, 108, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = red ? '#ffffff' : '#2a2418';
-    ctx.font = '700 108px Georgia, "Times New Roman", serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(n), 128, red ? 112 : 118);
-    ctx.font = '600 28px Georgia, serif';
-    ctx.fillStyle = red ? 'rgba(255,255,255,0.85)' : '#6a5a38';
-    ctx.fillText('•'.repeat(dots), 128, 188);
-  });
-}
-
-export function labelTexture(text: string, bg = '#f5efe0', fg = '#1a2332'): THREE.CanvasTexture {
-  return canvasTexture(256, (ctx) => {
-    ctx.clearRect(0, 0, 256, 256);
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.roundRect(24, 88, 208, 80, 26);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.fillStyle = fg;
-    ctx.font = '700 44px system-ui';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 130);
-  });
-}
-
-/** Round harbor token: resource icon + ratio, like official Catan harbor tiles */
-export function portLabelTexture(
-  ratio: number,
-  resourceIcon: string | null,
-  rim = '#c9a227',
-): THREE.CanvasTexture {
-  return canvasTexture(256, (ctx) => {
-    ctx.clearRect(0, 0, 256, 256);
-    const g = ctx.createRadialGradient(128, 110, 20, 128, 128, 110);
-    g.addColorStop(0, '#fffaf0');
-    g.addColorStop(1, '#e8dcc4');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(128, 128, 108, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = rim;
-    ctx.lineWidth = 16;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(128, 128, 100, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    if (resourceIcon) {
-      ctx.font = '78px system-ui, sans-serif';
-      ctx.fillText(resourceIcon, 128, 108);
-      ctx.fillStyle = '#1a2332';
-      ctx.font = '700 42px Georgia, serif';
-      ctx.fillText(`${ratio}:1`, 128, 178);
-    } else {
-      ctx.fillStyle = '#1a2332';
-      ctx.font = '700 54px Georgia, serif';
-      ctx.fillText('?', 128, 104);
-      ctx.font = '700 42px Georgia, serif';
-      ctx.fillText(`${ratio}:1`, 128, 172);
-    }
-  });
-}
-
-// ---------- terrain textures ----------
 
 function tree(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, hue: number): void {
   ctx.fillStyle = '#4a3224';
@@ -256,10 +60,6 @@ function sheep(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): 
   ctx.beginPath();
   ctx.ellipse(x, y, 9 * s, 6.5 * s, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.08)';
-  ctx.beginPath();
-  ctx.ellipse(x + 1 * s, y + 1 * s, 8 * s, 5.5 * s, 0, 0, Math.PI * 2);
-  ctx.fill();
   ctx.fillStyle = '#4a4a4a';
   ctx.beginPath();
   ctx.arc(x + 8 * s, y - 3 * s, 3 * s, 0, Math.PI * 2);
@@ -281,12 +81,6 @@ const terrainPainters: Record<string, (ctx: CanvasRenderingContext2D) => void> =
     g.addColorStop(1, '#16382a');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = 'rgba(40, 90, 50, 0.35)';
-    for (const [x, y, w] of [[30, 40, 50], [180, 20, 70], [90, 160, 80]] as const) {
-      ctx.beginPath();
-      ctx.ellipse(x, y, w, w * 0.4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
     const spots: Array<[number, number, number]> = [
       [60, 70, 1], [130, 50, 0.8], [200, 80, 1.1], [90, 140, 0.9],
       [170, 150, 1], [50, 190, 0.85], [210, 200, 0.95], [130, 215, 0.8],
@@ -310,8 +104,6 @@ const terrainPainters: Record<string, (ctx: CanvasRenderingContext2D) => void> =
         ctx.strokeStyle = 'rgba(90, 40, 28, 0.35)';
         ctx.lineWidth = 2;
         ctx.strokeRect(x + offset + 4, y + 4, 58, bh - 8);
-        ctx.fillStyle = 'rgba(255, 220, 200, 0.12)';
-        ctx.fillRect(x + offset + 8, y + 6, 22, 6);
       }
     }
   },
@@ -321,20 +113,6 @@ const terrainPainters: Record<string, (ctx: CanvasRenderingContext2D) => void> =
     g.addColorStop(1, '#5a8c3a');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    const tufts = [
-      12, 40, 70, 95, 120, 155, 188, 210, 28, 62, 102, 140, 176, 222,
-    ];
-    tufts.forEach((x, i) => {
-      const y = (i * 37 + 18) % 256;
-      ctx.fillRect(x, y, 3, 9);
-    });
-    ctx.fillStyle = '#e8c84a';
-    for (const [x, y] of [[40, 30], [200, 90], [90, 180], [160, 40], [30, 220]]) {
-      ctx.beginPath();
-      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
     sheep(ctx, 60, 70, 1.1);
     sheep(ctx, 160, 55, 0.9);
     sheep(ctx, 110, 140, 1.2);
@@ -355,16 +133,6 @@ const terrainPainters: Record<string, (ctx: CanvasRenderingContext2D) => void> =
       ctx.moveTo(x, 0);
       ctx.quadraticCurveTo(x + 10, 128, x, 256);
       ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(255,230,150,0.85)';
-    ctx.lineWidth = 2.4;
-    for (let x = 28; x < 256; x += 36) {
-      for (let y = 12; y < 256; y += 22) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + 7, y - 10);
-        ctx.stroke();
-      }
     }
   },
   mountains: (ctx) => {
@@ -410,10 +178,6 @@ const terrainPainters: Record<string, (ctx: CanvasRenderingContext2D) => void> =
       ctx.bezierCurveTo(85, y - 14, 170, y + 14, 256, y);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(255,245,220,0.2)';
-    ctx.beginPath();
-    ctx.ellipse(180, 70, 50, 16, -0.2, 0, Math.PI * 2);
-    ctx.fill();
     ctx.fillStyle = '#6e8a48';
     const cactus = (x: number, y: number, s: number) => {
       ctx.fillRect(x - 3 * s, y - 22 * s, 6 * s, 22 * s);
@@ -427,33 +191,150 @@ const terrainPainters: Record<string, (ctx: CanvasRenderingContext2D) => void> =
   },
 };
 
-const terrainTextureCache = new Map<string, THREE.CanvasTexture>();
+const terrainCache = new Map<string, HTMLCanvasElement>();
 
-export function terrainTexture(terrain: string): THREE.CanvasTexture | null {
+export function terrainCanvas(terrain: string): HTMLCanvasElement | null {
   const painter = terrainPainters[terrain];
   if (!painter) return null;
-  const cached = terrainTextureCache.get(terrain);
+  const cached = terrainCache.get(terrain);
   if (cached) return cached;
-  const tex = canvasTexture(256, painter);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  terrainTextureCache.set(terrain, tex);
-  return tex;
+  const canvas = makeCanvas(256, painter);
+  terrainCache.set(terrain, canvas);
+  return canvas;
 }
 
-// ---------- emoji icon sprites ----------
+const tokenCache = new Map<number, HTMLCanvasElement>();
 
-const iconTextureCache = new Map<string, THREE.CanvasTexture>();
-
-export function iconTexture(emoji: string): THREE.CanvasTexture {
-  const cached = iconTextureCache.get(emoji);
+export function tokenCanvas(n: number): HTMLCanvasElement {
+  const cached = tokenCache.get(n);
   if (cached) return cached;
-  const tex = canvasTexture(128, (ctx) => {
-    ctx.clearRect(0, 0, 128, 128);
-    ctx.font = '88px system-ui, sans-serif';
+  const red = n === 6 || n === 8;
+  const dots = TOKEN_DOTS(n);
+  const canvas = makeCanvas(256, (ctx) => {
+    ctx.beginPath();
+    ctx.arc(128, 128, 122, 0, Math.PI * 2);
+    ctx.fillStyle = red ? '#c1121f' : '#f7f1e4';
+    ctx.fill();
+    ctx.strokeStyle = red ? '#7a1010' : '#c9a227';
+    ctx.lineWidth = 14;
+    ctx.stroke();
+    ctx.fillStyle = red ? '#ffffff' : '#2a2418';
+    ctx.font = '700 108px Georgia, "Times New Roman", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(emoji, 64, 68);
+    ctx.fillText(String(n), 128, red ? 112 : 118);
+    ctx.font = '600 28px Georgia, serif';
+    ctx.fillStyle = red ? 'rgba(255,255,255,0.85)' : '#6a5a38';
+    ctx.fillText('•'.repeat(dots), 128, 188);
   });
-  iconTextureCache.set(emoji, tex);
-  return tex;
+  tokenCache.set(n, canvas);
+  return canvas;
+}
+
+export function portLabelCanvas(ratio: number, resourceIcon: string | null, rim: string): HTMLCanvasElement {
+  return makeCanvas(256, (ctx) => {
+    ctx.clearRect(0, 0, 256, 256);
+    const g = ctx.createRadialGradient(128, 110, 20, 128, 128, 110);
+    g.addColorStop(0, '#fffaf0');
+    g.addColorStop(1, '#e8dcc4');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(128, 128, 108, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (resourceIcon) {
+      ctx.font = '92px system-ui, sans-serif';
+      ctx.fillText(resourceIcon, 128, 100);
+      ctx.fillStyle = '#1a2332';
+      ctx.font = '800 72px Georgia, serif';
+      ctx.fillText(`${ratio}:1`, 128, 176);
+    } else {
+      ctx.fillStyle = '#1a2332';
+      ctx.font = '800 86px Georgia, serif';
+      ctx.fillText('?', 128, 96);
+      ctx.font = '800 72px Georgia, serif';
+      ctx.fillText(`${ratio}:1`, 128, 176);
+    }
+  });
+}
+
+const DICE_PIPS: Array<Array<[number, number]>> = [
+  [],
+  [[0.5, 0.5]],
+  [[0.28, 0.28], [0.72, 0.72]],
+  [[0.28, 0.28], [0.5, 0.5], [0.72, 0.72]],
+  [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72], [0.72, 0.72]],
+  [[0.28, 0.28], [0.72, 0.28], [0.5, 0.5], [0.28, 0.72], [0.72, 0.72]],
+  [[0.28, 0.28], [0.72, 0.28], [0.28, 0.5], [0.72, 0.5], [0.28, 0.72], [0.72, 0.72]],
+];
+
+export function drawDiceFace(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, face: number): void {
+  const r = size * 0.2;
+  ctx.save();
+  ctx.translate(x, y);
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  roundRect(ctx, -size / 2 + 2, -size / 2 + size * 0.08, size, size, r);
+  ctx.fill();
+
+  const base = ctx.createLinearGradient(-size / 2, -size / 2, size / 2, size / 2);
+  base.addColorStop(0, '#c8b496');
+  base.addColorStop(1, '#9c8668');
+  roundRect(ctx, -size / 2, -size / 2 + size * 0.04, size, size, r);
+  ctx.fillStyle = base;
+  ctx.fill();
+
+  const g = ctx.createLinearGradient(-size / 2, -size / 2, size / 2, size / 2);
+  g.addColorStop(0, '#fffdf7');
+  g.addColorStop(0.55, '#f6eedf');
+  g.addColorStop(1, '#e2d2b8');
+  roundRect(ctx, -size / 2, -size / 2, size, size, r);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120, 96, 68, 0.72)';
+  ctx.lineWidth = Math.max(1.5, size * 0.04);
+  ctx.stroke();
+
+  const inset = size * 0.08;
+  roundRect(ctx, -size / 2 + inset, -size / 2 + inset, size - inset * 2, size - inset * 2, r * 0.72);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = Math.max(1, size * 0.02);
+  ctx.stroke();
+
+  const pipColor = face === 1 || face === 4 ? '#c1121f' : '#1b2433';
+  const pipR = size * 0.095;
+  for (const [px, py] of DICE_PIPS[face] ?? []) {
+    const cx = (px - 0.5) * size * 0.7;
+    const cy = (py - 0.5) * size * 0.7;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 1, pipR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = pipColor;
+    ctx.beginPath();
+    ctx.arc(cx, cy, pipR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }

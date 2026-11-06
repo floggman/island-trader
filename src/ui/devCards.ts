@@ -27,3 +27,25 @@ export function countCards(cards: readonly DevCardType[]): Record<DevCardType, n
   for (const c of cards) out[c] += 1;
   return out;
 }
+
+/** Short effect text shown on the card face */
+export const DEV_CARD_SUB: Record<DevCardType, string> = {
+  knight: 'Räuber verschieben',
+  roadBuilding: '2 kostenlose Straßen',
+  yearOfPlenty: '2 freie Rohstoffe',
+  monopoly: 'Alle Karten eines Typs',
+  victoryPoint: '+1 Siegpunkt',
+};
+
+/**
+ * Illustrated card markup (styles in ./cards/cards.css).
+ * `cls`: 'mini' (hand panel) or 'thumb' (status list) hide title/text.
+ */
+export function devCardHTML(type: DevCardType, opts: { cls?: 'mini' | 'thumb'; w?: string } = {}): string {
+  const info = DEV_CARD_INFO[type];
+  if (!info) return '';
+  const cls = opts.cls ? ` ${opts.cls}` : '';
+  const style = opts.w ? ` style="--w:${opts.w}"` : '';
+  const gem = opts.cls ? '' : `<span class="dcard-gem">${info.icon}</span>`;
+  return `<div class="dcard${cls}" data-kind="${type}"${style} role="img" aria-label="${info.name}"><div class="dcard-inner"><div class="dcard-title">${info.name}</div><div class="dcard-art">${gem}</div><div class="dcard-text">${DEV_CARD_SUB[type]}<small>Entwicklung</small></div></div></div>`;
+}

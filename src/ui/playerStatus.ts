@@ -1,7 +1,7 @@
 import type { GameEngine } from '../core/game/engine';
 import { longestRoadLength } from '../core/game/longestRoad';
 import { PIECE_STOCK } from '../core/game/types';
-import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards } from './devCards';
+import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards, devCardHTML } from './devCards';
 
 type EngineGetter = () => GameEngine | null;
 
@@ -50,7 +50,7 @@ function renderPlayerStatus(engine: GameEngine | null): void {
     const vpNote = type === 'victoryPoint' ? ' · zählt sofort' : '';
     cardRows.push(
       `<div class="status-card">
-        <span class="status-card-ico">${info.icon}</span>
+        <span class="status-card-ico">${devCardHTML(type, { cls: 'thumb' })}</span>
         <div>
           <strong>${info.name}</strong>
           <div class="status-card-meta">${bits.join(' · ')}${vpNote}</div>

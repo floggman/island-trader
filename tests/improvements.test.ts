@@ -3,7 +3,7 @@ import { generateBoard } from '../src/core/board';
 import { GameEngine } from '../src/core/game/engine';
 import { vertexPipSum, pipValue } from '../src/core/game/pips';
 import { parseSave } from '../src/ui/gameSave';
-import { computeFit } from '../2d/src/render/fitCamera';
+import { computeFit } from '../src/render/fitCamera';
 
 describe('pips', () => {
   it('kennt die Catan-Pips', () => {

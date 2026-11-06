@@ -1,4 +1,4 @@
-/** Wait until 3D dice have settled (matches boardView rollDice max duration + buffer). */
+/** Wait until the dice have settled (matches boardView rollDice max duration + buffer). */
 export const DICE_SETTLE_MS = 1450;
 
 export interface FlyAnimTiming {

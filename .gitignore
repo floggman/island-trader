@@ -1,7 +1,5 @@
 node_modules/
 dist/
-dist-2d/
-island-trader/
 hosting/
 *.zip
 .DS_Store

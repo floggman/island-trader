@@ -1,9 +1,30 @@
 import { generateBoard } from './core';
 import { hexToPixel } from './core';
-import { GameEngine, IllegalMoveError } from './core/game/engine';
+import { GameEngine, IllegalMoveError, type EngineSnapshot } from './core/game/engine';
 import { botSetupPlace, botTurnStep, botAcceptsTrade, botCounterOffer } from './core/game/bot';
 import { isBotDifficulty } from './core/game/difficulty';
-import { getBotDifficulty, getPlayerName, getVpToWin, setBotDifficulty, setPlayerName, setVpToWin } from './ui/gameSettings';
+import {
+  PLAYER_COLOR_CHOICES,
+  botPaceMs,
+  getBotDifficulty,
+  getBotPace,
+  getCalmFirstRound,
+  getPlayerColor,
+  getPlayerName,
+  getTotalPlayers,
+  getVpToWin,
+  placementAidEnabled,
+  setBotDifficulty,
+  setBotPace,
+  setCalmFirstRound,
+  setPlacementAid,
+  setPlayerColor,
+  setPlayerName,
+  setTotalPlayers,
+  setVpToWin,
+} from './ui/gameSettings';
+import { clearSave, readSave, writeSave } from './ui/gameSave';
+import { vertexPipSum } from './core/game/pips';
 import type { Board, ResourceType } from './core/types';
 import { RESOURCES } from './core/types';
 import type { DevCardType, GameState } from './core/game/types';
@@ -14,14 +35,28 @@ import { audio } from './audio/sound';
 import { initHelp } from './ui/help';
 import { initDiceStats, refreshDiceStatsIfOpen } from './ui/diceStats';
 import { initPlayerStatus, openPlayerStatus, refreshPlayerStatusIfOpen } from './ui/playerStatus';
-import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards } from './ui/devCards';
+import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards, devCardHTML } from './ui/devCards';
+import './ui/cards/cards.css';
 import { DICE_SETTLE_MS, productionFlyTiming, stealFlyTiming, tradeFlyTiming, type FlyAnimTiming } from './ui/resourceAnim';
 import { buildAvatars, updateAvatars, avatarCenter, avatarTopCenter, avatarPulse, bumpAvatarResource, bumpAvatarResourceIfCurrent, beginAvatarResourceAnim, endAvatarResourceAnim, syncAvatarResources, holdResourcesUntilProductionAnim, takeProductionHold, releaseAvatarResourceHold, isAvatarResourceAnimActive, resourceAnimEpoch, pushToast, positionToastStack, clearToasts, setOnHumanStatusClick } from './ui/avatars';
-import { Vector3 } from 'three';
 
 let currentBoard: Board | null = null;
 let engine: GameEngine | null = null;
 let seenLogCount = 0;
+let undoSnap: EngineSnapshot | null = null;
+let rushBot = false;
+let wakeLock: WakeLockSentinel | null = null;
+let pendingPlace: { kind: string; id: string } | null = null;
+
+const BOT_COLOR_POOL = ['#3d7ea6', '#7b4bdb', '#1a9b8e', '#e76f51', '#e8a317', '#e63946'];
+
+function applyDisplayColors(game: GameEngine): void {
+  const human = getPlayerColor();
+  const bots = BOT_COLOR_POOL.filter((c) => c.toLowerCase() !== human.toLowerCase());
+  game.state.players.forEach((p, i) => {
+    p.color = i === 0 ? human : (bots[i - 1] ?? p.color);
+  });
+}
 
 function syncVolumeSliders(): void {
   const music = Math.round(audio.musicVolume * 100);
@@ -61,6 +96,44 @@ function syncDifficultySelects(): void {
 function syncVpSelect(): void {
   const el = document.getElementById('vp-to-win') as HTMLSelectElement | null;
   if (el) el.value = String(getVpToWin());
+  const tp = document.getElementById('total-players') as HTMLSelectElement | null;
+  if (tp) tp.value = String(getTotalPlayers());
+}
+
+function syncColorSwatches(): void {
+  const current = getPlayerColor().toLowerCase();
+  for (const id of ['start-player-colors', 'menu-player-colors']) {
+    const box = document.getElementById(id);
+    if (!box) continue;
+    if (!box.childElementCount) {
+      for (const c of PLAYER_COLOR_CHOICES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'color-swatch';
+        btn.dataset.color = c.hex;
+        btn.title = c.label;
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-label', c.label);
+        btn.style.setProperty('--swatch', c.hex);
+        btn.addEventListener('click', () => {
+          audio.play('click');
+          setPlayerColor(c.hex);
+          syncColorSwatches();
+          if (engine) {
+            applyDisplayColors(engine);
+            buildAvatars($('scene'), engine);
+            afterStateChange();
+          }
+        });
+        box.appendChild(btn);
+      }
+    }
+    box.querySelectorAll<HTMLButtonElement>('.color-swatch').forEach((btn) => {
+      const active = (btn.dataset.color ?? '').toLowerCase() === current;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+  }
 }
 
 function syncPlayerNameInput(): void {
@@ -72,6 +145,7 @@ function wireDifficultyUi(): void {
   syncDifficultySelects();
   syncVpSelect();
   syncPlayerNameInput();
+  syncColorSwatches();
   for (const id of ['start-bot-diff', 'menu-bot-diff']) {
     const el = document.getElementById(id) as HTMLSelectElement | null;
     if (!el) continue;
@@ -79,9 +153,17 @@ function wireDifficultyUi(): void {
       if (!isBotDifficulty(el.value)) return;
       setBotDifficulty(el.value);
       syncDifficultySelects();
+      syncExtraSettings();
+      if (mode === 'settlement') enterSettlementPlacement();
       audio.play('click');
     });
   }
+  const tpEl = document.getElementById('total-players') as HTMLSelectElement | null;
+  tpEl?.addEventListener('change', () => {
+    setTotalPlayers(Number(tpEl.value));
+    syncVpSelect();
+    audio.play('click');
+  });
   const vpEl = document.getElementById('vp-to-win') as HTMLSelectElement | null;
   vpEl?.addEventListener('change', () => {
     setVpToWin(Number(vpEl.value));
@@ -128,6 +210,7 @@ app.onRecover = () => {
     app.view.rollDice(dice[0], dice[1]);
     app.view.updateDice(performance.now() + 90_000);
   }
+  renderHUD();
 };
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -168,7 +251,8 @@ function emitNewLogToasts(): void {
   if (log.length < seenLogCount) seenLogCount = 0;
   const scene = $('scene');
   for (let i = seenLogCount; i < log.length; i++) {
-    pushToast(log[i]);
+    const important = /klaut dir|blockiert dein|Karten ab|möchte mit dir|Erste Runde/.test(log[i]);
+    pushToast(log[i], important ? 4000 : undefined);
     audio.play('toast');
   }
   seenLogCount = log.length;
@@ -196,8 +280,17 @@ function positionStealButton(btn: HTMLButtonElement, pos: { x: number; y: number
   const gap = 10;
   const w = btn.offsetWidth;
   const h = btn.offsetHeight;
-  btn.style.left = `${pos.x - w / 2}px`;
-  btn.style.top = `${pos.y - h - gap}px`;
+  const parent = btn.offsetParent instanceof HTMLElement ? btn.offsetParent : null;
+  const boundsW = parent ? parent.clientWidth : window.innerWidth;
+  const left = Math.max(12, Math.min(pos.x - w / 2, boundsW - w - 12));
+  const top = Math.max(12, pos.y - h - gap);
+  btn.style.left = `${left}px`;
+  btn.style.top = `${top}px`;
+}
+
+function vertexWorld(id: string): { x: number; y: number } {
+  const [x, y] = id.split('_').map(Number);
+  return { x, y };
 }
 
 function renderStealButtons(): void {
@@ -272,6 +365,7 @@ function proposePlayerTrade(pid: number): void {
     return;
   }
   tryAction(() => {
+    clearUndo();
     engine!.tradePlayers(pid, partner, give, receive);
     audio.play('trade');
     afterStateChange();
@@ -308,10 +402,87 @@ function requestWildcardTrade(pid: number): void {
   renderHUD();
 }
 
+function closeSheet(): void {
+  sheetTab = '';
+  document.querySelector('#actions .act-sheet')?.remove();
+}
+
 function exitMode(): void {
   mode = 'idle';
+  pendingPlace = null;
+  document.getElementById('place-chip')?.remove();
   app.clearInteractive();
   app.view.clearMarkers();
+}
+
+function markerLabels(ids: string[]): Record<string, string> | undefined {
+  if (!engine || !placementAidEnabled() || mode === 'city') return undefined;
+  const labels: Record<string, string> = {};
+  for (const id of ids) labels[id] = String(vertexPipSum(engine.state.board, id));
+  return labels;
+}
+
+function rememberUndo(): void {
+  if (!engine || engine.isSetupTurn() || engine.state.current !== 0) return;
+  undoSnap = engine.takeSnapshot();
+}
+
+function clearUndo(): void {
+  undoSnap = null;
+}
+
+function confirmTouch(kind: string, id: string, run: () => void): void {
+  if (app.lastPointerType !== 'touch') {
+    run();
+    return;
+  }
+  if (pendingPlace?.kind === kind && pendingPlace.id === id) {
+    pendingPlace = null;
+    document.getElementById('place-chip')?.remove();
+    run();
+    return;
+  }
+  pendingPlace = { kind, id };
+  const chip = document.getElementById('place-chip') ?? document.createElement('div');
+  chip.id = 'place-chip';
+  chip.innerHTML = '<button type="button" class="ok">✓ Bauen</button><button type="button" class="no">✕</button>';
+  const world = kind === 'road'
+    ? (() => {
+        const [a, b] = id.split('|');
+        const pa = vertexWorld(a);
+        const pb = vertexWorld(b);
+        return { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
+      })()
+    : kind === 'robber'
+      ? (() => {
+          const [q, r] = id.split(',').map(Number);
+          return hexToPixel({ q, r });
+        })()
+      : vertexWorld(id);
+  const screen = app.worldToScreen(world.x, world.y);
+  chip.style.left = `${screen.x + 12}px`;
+  chip.style.top = `${screen.y - 10}px`;
+  $('scene').appendChild(chip);
+  chip.querySelector('.ok')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    pendingPlace = null;
+    chip.remove();
+    run();
+  });
+  chip.querySelector('.no')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    pendingPlace = null;
+    chip.remove();
+  });
+}
+
+function canContinueRoadBuild(): boolean {
+  if (!engine || !isHumanTurn() || engine.isSetupTurn() || engine.state.phase !== 'main') return false;
+  const p = engine.currentPlayer();
+  if (p.roadsLeft <= 0) return false;
+  if (engine.validRoadSpots(p.id).length === 0) return false;
+  if (engine.state.freeRoads > 0) return true;
+  return canAfford(p.id, { wood: 1, brick: 1 });
 }
 
 function enterSettlementPlacement(): void {
@@ -331,16 +502,20 @@ function enterSettlementPlacement(): void {
   }
   mode = 'settlement';
   info.textContent = 'Klicke einen grünen Punkt für deine Siedlung.';
-  app.view.showVertexMarkers(spots);
+  app.view.showVertexMarkers(spots, markerLabels(spots));
   app.setInteractive(app.view.markerMeshes, (obj) => {
-    tryAction(() => {
-      if (engine!.isSetupTurn()) engine!.placeSettlement(obj.userData.targetId as string);
-      else engine!.buildSettlement(obj.userData.targetId as string);
+    const id = obj.userData.targetId as string;
+    confirmTouch('settlement', id, () => tryAction(() => {
+      if (!engine!.isSetupTurn()) rememberUndo();
+      if (engine!.isSetupTurn()) engine!.placeSettlement(id);
+      else engine!.buildSettlement(id);
+      const spot = vertexWorld(obj.userData.targetId as string);
+      app.view.spawnBuildFx(spot.x, spot.y, true);
       audio.play('build');
       exitMode();
       afterStateChange();
       if (engine!.isSetupTurn() && isHumanTurn()) enterRoadPlacement();
-    });
+    }));
   });
 }
 
@@ -361,12 +536,16 @@ function enterCityPlacement(): void {
   info.textContent = 'Klicke eine Siedlung für deine Stadt.';
   app.view.showVertexMarkers(spots);
   app.setInteractive(app.view.markerMeshes, (obj) => {
-    tryAction(() => {
-      engine!.buildCity(obj.userData.targetId as string);
+    const id = obj.userData.targetId as string;
+    confirmTouch('city', id, () => tryAction(() => {
+      rememberUndo();
+      engine!.buildCity(id);
+      const spot = vertexWorld(obj.userData.targetId as string);
+      app.view.spawnBuildFx(spot.x, spot.y, true);
       audio.play('build');
       exitMode();
       afterStateChange();
-    });
+    }));
   });
 }
 
@@ -387,14 +566,21 @@ function enterRoadPlacement(): void {
   info.textContent = 'Klicke einen grünen Balken für deine Straße.';
   app.view.showEdgeMarkers(spots);
   app.setInteractive(app.view.markerMeshes, (obj) => {
-    tryAction(() => {
-      if (engine!.isSetupTurn()) engine!.placeSetupRoad(obj.userData.targetId as string);
-      else engine!.buildRoad(obj.userData.targetId as string);
+    const id = obj.userData.targetId as string;
+    confirmTouch('road', id, () => tryAction(() => {
+      if (!engine!.isSetupTurn()) rememberUndo();
+      if (engine!.isSetupTurn()) engine!.placeSetupRoad(id);
+      else engine!.buildRoad(id);
+      const [a, b] = (obj.userData.targetId as string).split('|');
+      const pa = vertexWorld(a);
+      const pb = vertexWorld(b);
+      app.view.spawnBuildFx((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, false);
       audio.play('build');
       exitMode();
       afterStateChange();
       if (engine!.isSetupTurn() && isHumanTurn()) enterSettlementPlacement();
-    });
+      else if (canContinueRoadBuild()) enterRoadPlacement();
+    }));
   });
 }
 
@@ -403,12 +589,19 @@ function enterRobberMode(): void {
     exitMode();
     return;
   }
+  if (engine.state.stealCandidates.length === 1) {
+    const victim = engine.state.stealCandidates[0];
+    exitMode();
+    tryAction(() => stealFrom(victim));
+    return;
+  }
   if (engine.state.stealCandidates.length > 0) {
     exitMode();
     renderHUD();
     return;
   }
   mode = 'robber';
+  closeSheet();
   const hexes = Object.keys(engine.state.board.hexes).filter((h) => h !== engine!.state.robberHex);
   info.textContent = 'Räuber: Klicke ein rot markiertes Feld.';
   app.view.showHexMarkers(hexes, engine.state.board);
@@ -417,7 +610,9 @@ function enterRobberMode(): void {
       engine!.moveRobber(obj.userData.targetId as string);
       exitMode();
       afterStateChange();
-      if (engine!.state.stealCandidates.length > 0) {
+      if (engine!.state.stealCandidates.length === 1) {
+        tryAction(() => stealFrom(engine!.state.stealCandidates[0]));
+      } else if (engine!.state.stealCandidates.length > 0) {
         app.setBoardInteraction(false);
       }
     });
@@ -454,9 +649,85 @@ function pickResources(title: string, count: number, cb: (picked: ResourceType[]
   $('scene').appendChild(backdrop);
 }
 
+function ensureCardFlashLayer(): HTMLElement {
+  const existing = document.getElementById('dev-card-flash-layer');
+  if (existing) return existing;
+  $('scene').insertAdjacentHTML('beforeend', '<div id="dev-card-flash-layer"></div>');
+  return document.getElementById('dev-card-flash-layer')!;
+}
+
+function devCardFlash(opts: {
+  type: 'front' | 'back';
+  /** Card shown on the front face (required for type 'front') */
+  kind?: DevCardType;
+  /** Animate a flip from the card back to the front */
+  flip?: boolean;
+  /** Caption below the card */
+  cap?: string;
+  dur?: number;
+  delay?: number;
+}): void {
+  const layer = ensureCardFlashLayer();
+  layer.querySelectorAll('.dev-card-flash').forEach((el) => el.remove());
+  const card = document.createElement('div');
+  card.className = `dev-card-flash${opts.type === 'back' ? ' back' : ''}`;
+  if (opts.kind) card.dataset.card = opts.kind;
+  const stage =
+    opts.type === 'back' || !opts.kind
+      ? '<div class="dcf-stage"><div class="dcard back"></div></div>'
+      : `<div class="dcf-stage${opts.flip ? ' flip' : ''}">${opts.flip ? '<div class="dcard back"></div>' : ''}${devCardHTML(opts.kind).replace('class="dcard"', 'class="dcard front-face"')}</div>`;
+  card.innerHTML = stage + (opts.cap ? `<div class="dcf-cap">${opts.cap}</div>` : '');
+  const dur = opts.dur ?? 2100;
+  const delay = opts.delay ?? 0;
+  window.setTimeout(() => {
+    layer.appendChild(card);
+    requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('show')));
+    window.setTimeout(() => {
+      card.classList.remove('show');
+      window.setTimeout(() => card.remove(), 420);
+    }, dur);
+  }, delay);
+}
+
+function spawnCardFxAtPlayer(playerId: number): void {
+  const scene = $('scene');
+  const pos = avatarCenter(scene, playerId);
+  if (!pos) return;
+  const world = app.screenToWorld(pos.x, pos.y);
+  app.view.spawnCardFx(world.x, world.y);
+}
+
+let lastNewDevCounts: number[] = [];
+
+function flashBoughtCards(): void {
+  if (!engine) return;
+  const players = engine.state.players;
+  for (let i = 0; i < players.length; i++) {
+    const next = players[i].newDevCards.length;
+    const prev = lastNewDevCounts[i] ?? 0;
+    if (next > prev) {
+      const card = players[i].newDevCards[next - 1];
+      if (i === 0) {
+        devCardFlash({ type: 'front', kind: card, flip: true, cap: 'Deine neue Karte', dur: 2600 });
+      } else {
+        devCardFlash({ type: 'back', cap: `${players[i].name} kauft eine Karte`, dur: 1900 });
+      }
+    }
+  }
+  lastNewDevCounts = players.map((p) => p.newDevCards.length);
+}
+
 function playDevCard(card: DevCardType): void {
   if (!engine) return;
   tryAction(() => {
+    clearUndo();
+    spawnCardFxAtPlayer(activePlayerId());
+    devCardFlash({
+      type: 'front',
+      kind: card,
+      cap: 'Ausgespielt',
+      dur: card === 'monopoly' || card === 'yearOfPlenty' ? 1150 : 1800,
+    });
     if (card === 'knight') {
       engine!.playKnight();
       audio.play('card');
@@ -494,6 +765,37 @@ function canAfford(playerIdx: number, cost: Partial<Record<ResourceType, number>
   return Object.entries(cost).every(([r, n]) => p.resources[r as ResourceType] >= (n ?? 0));
 }
 
+function missingCost(playerIdx: number, cost: Partial<Record<ResourceType, number>>): string {
+  const p = engine!.state.players[playerIdx];
+  return Object.entries(cost)
+    .filter(([r, n]) => p.resources[r as ResourceType] < (n ?? 0))
+    .map(([r, n]) => `${(n ?? 0) - p.resources[r as ResourceType]}× ${RES_ICON[r as ResourceType]}`)
+    .join(' ');
+}
+
+function blockReason(
+  playerIdx: number,
+  cost: Partial<Record<ResourceType, number>>,
+  spots: number,
+  stock: number,
+  stockName: string,
+): string {
+  if (stock <= 0) return `keine ${stockName} mehr übrig`;
+  const miss = missingCost(playerIdx, cost);
+  if (miss) return `fehlt: ${miss}`;
+  if (spots <= 0) return 'kein gültiger Platz';
+  return '';
+}
+
+function canBuild(
+  playerIdx: number,
+  cost: Partial<Record<ResourceType, number>>,
+  spots: number,
+  stock: number,
+): boolean {
+  return stock > 0 && spots > 0 && canAfford(playerIdx, cost);
+}
+
 function costHtml(cost: Partial<Record<ResourceType, number>>): string {
   return Object.entries(cost)
     .map(([r, n]) => `${RES_ICON[r as ResourceType]}${n}`)
@@ -504,6 +806,33 @@ function formatTradeIcons(bundle: Partial<Record<ResourceType, number>>): string
   return RESOURCES.filter((r) => (bundle[r] ?? 0) > 0)
     .map((r) => `${bundle[r]}× ${RES_ICON[r]}`)
     .join(' ');
+}
+
+function mostAbundantResource(bag: Record<ResourceType, number>, fallback: ResourceType = 'wood'): ResourceType {
+  let best = fallback;
+  let bestCount = -1;
+  for (const r of RESOURCES) {
+    const c = bag[r] ?? 0;
+    if (c > bestCount) {
+      bestCount = c;
+      best = r;
+    }
+  }
+  return bestCount > 0 ? best : fallback;
+}
+
+function scarcestResource(bag: Record<ResourceType, number>, exclude?: ResourceType): ResourceType {
+  let best: ResourceType = exclude === 'ore' ? 'wheat' : 'ore';
+  let bestCount = Infinity;
+  for (const r of RESOURCES) {
+    if (r === exclude) continue;
+    const c = bag[r] ?? 0;
+    if (c < bestCount) {
+      bestCount = c;
+      best = r;
+    }
+  }
+  return best;
 }
 
 function renderHUD(): void {
@@ -543,7 +872,12 @@ function renderHUD(): void {
       info.textContent = `${s.players[tradeOffer.from].name} möchte mit dir handeln.`;
     } else if (wildcardOffer) {
       info.textContent = `${s.players[wildcardOffer.partner].name} macht dir ein Gegenangebot.`;
+    } else if (!human && s.phase !== 'gameOver') {
+      const bot = s.players[activeId];
+      info.textContent = `🤖 ${bot?.name ?? 'Bot'} ist am Zug …`;
+      info.style.color = bot?.color ?? '';
     } else {
+      info.style.color = '';
       info.textContent = human ? hints[s.phase] : '';
     }
   }
@@ -560,14 +894,15 @@ function renderHUD(): void {
     parent: HTMLElement,
     title: string,
     fn: () => void,
-    opts: { cls?: string; disabled?: boolean; cost?: string; cta?: boolean } = {},
+    opts: { cls?: string; disabled?: boolean; cost?: string; cta?: boolean; note?: string } = {},
   ) => {
     const b = document.createElement('button');
     b.className = `${opts.cta ? 'act-cta' : 'act-btn'} ${opts.cls ?? ''}`.trim();
     b.disabled = !!opts.disabled;
+    b.setAttribute('aria-label', opts.note ? `${title}. ${opts.note}` : title);
     b.innerHTML = opts.cta
       ? title
-      : `<span class="act-title">${title}</span>${opts.cost ? `<span class="act-cost">${opts.cost}</span>` : ''}`;
+      : `<span class="act-title">${title}</span>${opts.cost ? `<span class="act-cost">${opts.cost}</span>` : ''}${opts.note ? `<span class="act-note">${opts.note}</span>` : ''}`;
     b.addEventListener('click', () => {
       audio.play('click');
       tryAction(fn);
@@ -632,6 +967,7 @@ function renderHUD(): void {
     addBtn(offerBtns, 'Annehmen', () => {
       const offer = wildcardOffer;
       if (!offer || !engine) return;
+      clearUndo();
       engine.tradePlayers(s.current, offer.partner, offer.give, offer.receive);
       wildcardOffer = null;
       audio.play('trade');
@@ -643,15 +979,7 @@ function renderHUD(): void {
       renderHUD();
     }, { cta: true });
   } else if (stealing) {
-    const stealGroup = addGroup(true);
-    for (const victim of s.stealCandidates) {
-      addBtn(
-        stealGroup,
-        `🎭 Klauen: ${s.players[victim].name}`,
-        () => stealFrom(victim),
-        { cls: 'danger', cta: true },
-      );
-    }
+    /* Auswahl nur über die Avatar-Buttons */
   } else if (mode !== 'idle') {
     addBtn(addGroup(true), 'Abbrechen', () => { exitMode(); renderHUD(); }, { cta: true });
   } else if (s.phase === 'setup' && isHumanTurn()) {
@@ -666,6 +994,7 @@ function renderHUD(): void {
       tryAction(() => {
         exitMode();
         cancelDiceWait(false);
+        clearUndo();
         engine!.roll();
         audio.play('roll');
         const dice = engine!.state.dice;
@@ -710,7 +1039,15 @@ function renderHUD(): void {
           audio.play('click');
           if (opts.action) opts.action();
           else {
-            sheetTab = sheetTab === tab ? '' : (tab ?? '');
+            const next = sheetTab === tab ? '' : (tab ?? '');
+            if (next === 'trade' && engine) {
+              const bag = engine.state.players[pid].resources;
+              tradeGiveRes = mostAbundantResource(bag, tradeGiveRes);
+              if (tradeRecvRes === tradeGiveRes) {
+                tradeRecvRes = scarcestResource(bag, tradeGiveRes);
+              }
+            }
+            sheetTab = next;
             renderHUD();
           }
         })
@@ -726,6 +1063,7 @@ function renderHUD(): void {
       action: () => {
         sheetTab = '';
         cancelDiceWait(true);
+        clearUndo();
         engine!.endTurn();
         afterStateChange();
       },
@@ -734,29 +1072,74 @@ function renderHUD(): void {
 
     const sheet = document.createElement('div');
     sheet.className = 'act-sheet';
+    const sheetTitles: Record<Exclude<SheetTab, ''>, string> = {
+      build: '🏗️ Bauwerk wählen',
+      bank: '🏦 Mit Bank oder Hafen tauschen',
+      trade: '🤝 Mit Mitspielern handeln',
+      cards: '🃏 Entwicklungskarten',
+    };
+    if (sheetTab) {
+      const head = document.createElement('div');
+      head.className = 'sheet-head';
+      const title = document.createElement('span');
+      title.className = 'sheet-title';
+      title.textContent = sheetTitles[sheetTab];
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'sheet-close';
+      close.textContent = '✕';
+      close.setAttribute('aria-label', 'Bereich schließen');
+      close.addEventListener('click', () => {
+        audio.play('click');
+        sheetTab = '';
+        renderHUD();
+      });
+      head.append(title, close);
+      sheet.appendChild(head);
+    }
     if (sheetTab === 'build') {
       const build = document.createElement('div');
       build.className = 'act-group';
+      const roadCost = { wood: 1, brick: 1 } as const;
+      const settlementCost = { wood: 1, brick: 1, sheep: 1, wheat: 1 } as const;
+      const cityCost = { ore: 3, wheat: 2 } as const;
+      const roadFree = s.freeRoads > 0;
       addBtn(build, '🛣️ Straße', enterRoadPlacement, {
-        cost: s.freeRoads > 0 ? 'kostenlos' : costHtml({ wood: 1, brick: 1 }),
-        disabled: !(canAfford(pid, { wood: 1, brick: 1 }) || s.freeRoads > 0),
+        cost: roadFree ? 'kostenlos' : costHtml(roadCost),
+        disabled: roadFree ? s.players[pid].roadsLeft <= 0 || engine.validRoadSpots(pid).length === 0 : !canBuild(pid, roadCost, engine.validRoadSpots(pid).length, s.players[pid].roadsLeft),
+        note: blockReason(pid, roadFree ? {} : roadCost, engine.validRoadSpots(pid).length, s.players[pid].roadsLeft, 'Straßen'),
       });
       addBtn(build, '🏠 Siedlung', enterSettlementPlacement, {
-        cost: costHtml({ wood: 1, brick: 1, sheep: 1, wheat: 1 }),
-        disabled: !(
-          canAfford(pid, { wood: 1, brick: 1, sheep: 1, wheat: 1 }) &&
-          s.players[pid].settlementsLeft > 0 &&
-          engine.validSettlementSpots(pid).length > 0
-        ),
+        cost: costHtml(settlementCost),
+        disabled: !canBuild(pid, settlementCost, engine.validSettlementSpots(pid).length, s.players[pid].settlementsLeft),
+        note: blockReason(pid, settlementCost, engine.validSettlementSpots(pid).length, s.players[pid].settlementsLeft, 'Siedlungen'),
       });
       addBtn(build, '🏙️ Stadt', enterCityPlacement, {
-        cost: costHtml({ ore: 3, wheat: 2 }),
-        disabled: !(
-          canAfford(pid, { ore: 3, wheat: 2 }) &&
-          s.players[pid].citiesLeft > 0 &&
-          Object.keys(s.vertexBuildings).some((v) => engine!.canUpgradeCity(v, pid))
+        cost: costHtml(cityCost),
+        disabled: !canBuild(
+          pid,
+          cityCost,
+          Object.keys(s.vertexBuildings).filter((v) => engine!.canUpgradeCity(v, pid)).length,
+          s.players[pid].citiesLeft,
+        ),
+        note: blockReason(
+          pid,
+          cityCost,
+          Object.keys(s.vertexBuildings).filter((v) => engine!.canUpgradeCity(v, pid)).length,
+          s.players[pid].citiesLeft,
+          'Städte',
         ),
       });
+      if (undoSnap && s.phase === 'main') {
+        addBtn(build, '↶ Rückgängig', () => {
+          if (!engine || !undoSnap) return;
+          engine.loadSnapshot(undoSnap);
+          undoSnap = null;
+          applyDisplayColors(engine);
+          exitMode();
+          afterStateChange();
+        });
+      }
       sheet.appendChild(build);
       box.appendChild(sheet);
     } else if (sheetTab === 'bank') {
@@ -773,8 +1156,9 @@ function renderHUD(): void {
         give.add(new Option(resourceChoiceLabel(r, bag[r]), r));
         get.add(new Option(resourceChoiceLabel(r), r));
       }
-      give.value = 'wood';
-      get.value = 'ore';
+      const bestGive = mostAbundantResource(bag, 'wood');
+      give.value = bestGive;
+      get.value = scarcestResource(bag, bestGive);
       giveWrap.appendChild(give);
       getWrap.appendChild(get);
       const arrow = document.createElement('div');
@@ -794,14 +1178,14 @@ function renderHUD(): void {
       get.addEventListener('change', updateTrade);
       tradeBtn.addEventListener('click', () =>
         tryAction(() => {
+          clearUndo();
           engine!.tradeBank(pid, give.value as ResourceType, get.value as ResourceType);
           audio.play('trade');
           afterStateChange();
         })
       );
       trade.append(giveWrap, arrow, getWrap, tradeBtn);
-      sheet.appendChild(trade);
-      box.appendChild(hand);
+      sheet.append(hand, trade);
       box.appendChild(sheet);
       updateTrade();
     } else if (sheetTab === 'trade') {
@@ -899,8 +1283,7 @@ function renderHUD(): void {
       });
       wildWrap.append(needWrap, wildBtn);
       trade.append(partnerWrap, giveWrap, arrow, getWrap, tradeBtn, split, wildHint, wildWrap);
-      sheet.appendChild(trade);
-      box.appendChild(hand);
+      sheet.append(hand, trade);
       box.appendChild(sheet);
     } else if (sheetTab === 'cards') {
       const hand = document.createElement('div');
@@ -913,27 +1296,35 @@ function renderHUD(): void {
         const nFresh = fresh[type];
         if (nReady + nFresh === 0) continue;
         any = true;
-        const info = DEV_CARD_INFO[type];
         const row = document.createElement('div');
-        row.className = 'hand-card';
-        const left = document.createElement('span');
-        left.textContent = `${info.icon} ${info.name} ×${nReady + nFresh}`;
-        const right = document.createElement('span');
-        right.className = 'muted';
-        right.textContent =
+        row.className = `hand-card hand-card-${type}`;
+        const playable = type !== 'victoryPoint' && nReady > 0 && !s.playedDevThisTurn;
+        const meta =
           type === 'victoryPoint'
             ? 'zählt sofort'
             : nFresh && !nReady
               ? 'ab nächstem Zug'
               : nFresh
                 ? `${nReady} bereit · ${nFresh} neu`
-                : 'bereit';
-        row.append(left, right);
+                : playable
+                  ? '▶ ausspielen'
+                  : 'bereit';
+        row.innerHTML = `<span class="hand-card-face">${devCardHTML(type, { cls: 'mini' })}<span class="hand-card-count">×${nReady + nFresh}</span></span><strong class="hand-card-name">${DEV_CARD_INFO[type].name}</strong><span class="hand-card-meta">${meta}</span>`;
+        if (playable) {
+          row.classList.add('playable');
+          row.tabIndex = 0;
+          row.setAttribute('role', 'button');
+          row.setAttribute('aria-label', `${DEV_CARD_INFO[type].name} ausspielen`);
+          row.addEventListener('click', () => {
+            audio.play('click');
+            tryAction(() => playDevCard(type));
+          });
+        }
         hand.appendChild(row);
       }
       if (!any) {
         const empty = document.createElement('div');
-        empty.className = 'hand-card';
+        empty.className = 'hand-card empty';
         empty.textContent = 'Noch keine Entwicklungskarten';
         hand.appendChild(empty);
       }
@@ -949,12 +1340,16 @@ function renderHUD(): void {
       const cards = document.createElement('div');
       cards.className = 'act-group';
       addBtn(cards, '🃏 Karte kaufen', () => tryAction(() => {
+        clearUndo();
         engine!.buyDevCard();
         audio.play('card');
         afterStateChange();
       }), {
         cost: costHtml({ sheep: 1, wheat: 1, ore: 1 }),
         disabled: !canAfford(pid, { sheep: 1, wheat: 1, ore: 1 }) || engine.remainingDevCards() <= 0,
+        note: engine.remainingDevCards() <= 0
+          ? 'keine Karten mehr übrig'
+          : blockReason(pid, { sheep: 1, wheat: 1, ore: 1 }, 1, 1, 'Karten'),
       });
       if (!s.playedDevThisTurn) {
         const playable = new Set(s.players[pid].devCards);
@@ -1038,6 +1433,7 @@ function renderHUD(): void {
   }
 
   if (s.phase !== 'gameOver') $('banner').style.display = 'none';
+  syncDiceBadge();
 
   if (!isHumanTurn()) return;
 
@@ -1183,7 +1579,7 @@ function spawnProductionAnimation(): void {
       player: p.player,
       resource: p.resource,
       amount: p.amount,
-      from: app.worldToScreen(new Vector3(pos.x, 1.3, pos.y)),
+      from: app.worldToScreen(pos.x, pos.y),
       to,
     });
   }
@@ -1423,10 +1819,16 @@ function scheduleBot(): void {
   const s = engine.state;
   if (s.pendingTradeOffer) return;
   if (s.phase === 'setup') {
-    if (engine.setupPlayer() !== 0) botTimer = setTimeout(botSetupTick, 700);
+    if (engine.setupPlayer() !== 0)     botTimer = setTimeout(botSetupTick, botDelay());
   } else if (s.phase !== 'gameOver' && s.current !== 0 && s.phase !== 'discard') {
-    botTimer = setTimeout(botTurnTick, 800);
+    botTimer = setTimeout(botTurnTick, botDelay());
   }
+}
+
+function botDelay(): number {
+  const base = rushBot ? 40 : botPaceMs();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Math.min(base, 80);
+  return base;
 }
 
 function botSetupTick(): void {
@@ -1491,7 +1893,23 @@ function afterStateChange(): void {
   spawnStealAnimation();
   refreshDiceStatsIfOpen();
   refreshPlayerStatusIfOpen();
+  flashBoughtCards();
+  syncHumanSetupMode();
+  syncDiceBadge();
+  persistGame();
+  if (engine.state.current === 0) rushBot = false;
+  if (engine.state.winner !== null) void releaseWake();
+  else void requestWake();
   scheduleBot();
+}
+
+function syncHumanSetupMode(): void {
+  if (!engine || !engine.isSetupTurn() || !isHumanTurn()) return;
+  if (engine.state.pendingSetupVertex !== null) {
+    if (mode !== 'road') enterRoadPlacement();
+  } else if (mode !== 'settlement') {
+    enterSettlementPlacement();
+  }
 }
 
 // ---------- start screen & game lifecycle ----------
@@ -1526,7 +1944,13 @@ function startGame(playerName: string, totalPlayers: number, victoryPoints: numb
     const name = botPool.splice(idx, 1)[0];
     return { name };
   });
-  engine = new GameEngine(currentBoard, configs, usedSeed, { victoryPoints });
+  engine = new GameEngine(currentBoard, configs, usedSeed, {
+    victoryPoints,
+    calmFirstRound: getCalmFirstRound(),
+  });
+  applyDisplayColors(engine);
+  clearUndo();
+  lastNewDevCounts = engine.state.players.map((p) => p.newDevCards.length);
   buildAvatars($('scene'), engine);
   lastModeSignature = '';
   afterStateChange();
@@ -1551,8 +1975,116 @@ function showStartScreen(): void {
   syncVpSelect();
   syncDifficultySelects();
   syncPlayerNameInput();
-  void audio.unlock();
-  audio.startMusic();
+  syncExtraSettings();
+  const resume = document.getElementById('resume-game');
+  const saved = !!readSave();
+  if (resume) resume.hidden = !saved;
+  const startBtn = $('start-game');
+  if (startBtn) startBtn.textContent = saved ? 'Neues Spiel' : 'Spiel starten';
+}
+
+function syncDiceBadge(): void {
+  const el = document.getElementById('dice-badge');
+  if (!el || !engine?.state.dice) {
+    if (el) el.hidden = true;
+    return;
+  }
+  const [a, b] = engine.state.dice;
+  el.hidden = false;
+  el.textContent = `🎲 ${a}+${b} = ${a + b}`;
+}
+
+function persistGame(): void {
+  if (!engine) return;
+  if (engine.state.winner !== null || engine.state.phase === 'gameOver') {
+    clearSave();
+    return;
+  }
+  writeSave({ version: 1, snapshot: engine.takeSnapshot(), difficulty: getBotDifficulty() });
+}
+
+async function requestWake(): Promise<void> {
+  const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<WakeLockSentinel> } };
+  if (!nav.wakeLock || !engine) return;
+  try {
+    wakeLock = await nav.wakeLock.request('screen');
+  } catch {
+    wakeLock = null;
+  }
+}
+
+async function releaseWake(): Promise<void> {
+  try {
+    await wakeLock?.release();
+  } catch {
+    /* ignore */
+  }
+  wakeLock = null;
+}
+
+function syncExtraSettings(): void {
+  const pace = document.getElementById('menu-bot-pace') as HTMLSelectElement | null;
+  if (pace) pace.value = getBotPace();
+  const aidOn = placementAidEnabled();
+  for (const id of ['menu-placement-aid', 'start-placement-aid']) {
+    const aid = document.getElementById(id) as HTMLInputElement | null;
+    if (aid) aid.checked = aidOn;
+  }
+  const calm = document.getElementById('calm-first-round') as HTMLInputElement | null;
+  if (calm) calm.checked = getCalmFirstRound();
+  syncColorSwatches();
+}
+
+function renderLog(): void {
+  const body = document.getElementById('log-body');
+  if (!body) return;
+  if (!engine) {
+    body.innerHTML = '<p class="dice-stats-empty">Noch kein Spiel.</p>';
+    return;
+  }
+  const lines = engine.state.log.slice(-200);
+  body.innerHTML = lines.map((line) => {
+    const head = /ist am Zug|Spiel gestartet|gewinnt/.test(line);
+    return `<div class="${head ? 'log-head' : 'log-line'}">${line}</div>`;
+  }).join('');
+}
+
+function toggleLog(force?: boolean): void {
+  const backdrop = document.getElementById('log-backdrop');
+  if (!backdrop) return;
+  const open = force ?? backdrop.style.display !== 'flex';
+  backdrop.style.display = open ? 'flex' : 'none';
+  if (open) renderLog();
+}
+
+function resumeGame(): void {
+  const save = readSave();
+  if (!save) return;
+  cancelDiceWait(false);
+  clearBotTimer();
+  exitMode();
+  sheetTab = '';
+  clearUndo();
+  seenLogCount = save.snapshot.state.log.length;
+  clearToasts();
+  $('steal-layer').innerHTML = '';
+  currentBoard = save.snapshot.state.board;
+  app.loadBoard(currentBoard);
+  engine = new GameEngine(
+    currentBoard,
+    save.snapshot.state.players.map((p) => ({ name: p.name, color: p.color })),
+    currentBoard.seed,
+    { victoryPoints: save.snapshot.state.victoryPoints, calmFirstRound: save.snapshot.calmFirstRound },
+  );
+  engine.loadSnapshot(save.snapshot);
+  applyDisplayColors(engine);
+  setBotDifficulty(save.difficulty);
+  lastNewDevCounts = engine.state.players.map((p) => p.newDevCards.length);
+  buildAvatars($('scene'), engine);
+  lastModeSignature = '';
+  $('start-backdrop').style.display = 'none';
+  afterStateChange();
+  void requestWake();
 }
 
 $('start-game').addEventListener('click', () => {
@@ -1560,7 +2092,8 @@ $('start-game').addEventListener('click', () => {
   audio.play('start');
   const name = ($('player-name') as HTMLInputElement).value.trim() || getPlayerName();
   setPlayerName(name);
-  const total = Number(($('total-players') as HTMLSelectElement).value);
+  const total = Number(($('total-players') as HTMLSelectElement).value) || getTotalPlayers();
+  setTotalPlayers(total);
   const victoryPoints = Number(($('vp-to-win') as HTMLSelectElement).value) || getVpToWin();
   setVpToWin(victoryPoints);
   $('start-backdrop').style.display = 'none';
@@ -1570,8 +2103,124 @@ $('start-game').addEventListener('click', () => {
 $('new-game').addEventListener('click', () => {
   closeAppMenu();
   audio.play('click');
+  clearSave();
+  clearUndo();
   showStartScreen();
 });
+
+document.getElementById('resume-game')?.addEventListener('click', () => {
+  void audio.unlock();
+  audio.play('start');
+  resumeGame();
+});
+document.getElementById('view-reset')?.addEventListener('click', () => {
+  audio.play('click');
+  app.resetView();
+});
+document.getElementById('open-log')?.addEventListener('click', () => {
+  closeAppMenu();
+  audio.play('click');
+  toggleLog(true);
+});
+document.getElementById('log-close')?.addEventListener('click', () => toggleLog(false));
+document.getElementById('log-backdrop')?.addEventListener('click', (e) => {
+  if (e.target === document.getElementById('log-backdrop')) toggleLog(false);
+});
+document.getElementById('menu-bot-pace')?.addEventListener('change', (e) => {
+  const value = (e.target as HTMLSelectElement).value;
+  if (value === 'slow' || value === 'normal' || value === 'fast') setBotPace(value);
+});
+for (const id of ['menu-placement-aid', 'start-placement-aid']) {
+  document.getElementById(id)?.addEventListener('change', (e) => {
+    setPlacementAid((e.target as HTMLInputElement).checked);
+    syncExtraSettings();
+    if (!placementAidEnabled()) document.getElementById('place-tip')?.remove();
+    if (mode === 'settlement') enterSettlementPlacement();
+  });
+}
+document.getElementById('calm-first-round')?.addEventListener('change', (e) => {
+  setCalmFirstRound((e.target as HTMLInputElement).checked);
+});
+
+app.onViewAdjusted = (adjusted) => {
+  const btn = document.getElementById('view-reset');
+  if (btn) btn.hidden = !adjusted;
+};
+app.onMarkerHover = (id, x, y) => {
+  const existing = document.getElementById('place-tip');
+  if (!id || !engine || !placementAidEnabled()) {
+    existing?.remove();
+    return;
+  }
+  const lands = engine.state.board.vertexLand[id] ?? [];
+  const parts = lands.map((hk) => {
+    const hex = engine!.state.board.hexes[hk];
+    if (!hex) return '';
+    if (hex.terrain === 'desert') return 'Wüste';
+    const res = hex.terrain === 'forest' ? 'wood'
+      : hex.terrain === 'hills' ? 'brick'
+      : hex.terrain === 'pasture' ? 'sheep'
+      : hex.terrain === 'fields' ? 'wheat'
+      : hex.terrain === 'mountains' ? 'ore' : null;
+    if (!res) return hex.terrain;
+    return `${RES_ICON[res]} ${RES_LABEL[res]} ${hex.numberToken ?? ''}`.trim();
+  }).filter(Boolean);
+  const port = engine.state.board.ports.find((p) => p.vertices.includes(id));
+  if (port) parts.push(port.resource ? `Hafen ${port.ratio}:1 ${RES_LABEL[port.resource]}` : `Hafen ${port.ratio}:1`);
+  const tip = existing ?? document.createElement('div');
+  tip.id = 'place-tip';
+  tip.textContent = parts.join(' · ') || 'Küste';
+  tip.style.left = `${x + 14}px`;
+  tip.style.top = `${y + 14}px`;
+  $('scene').appendChild(tip);
+};
+app.onBoardTap = () => {
+  if (engine && !isHumanTurn()) rushBot = true;
+  if (sheetTab && window.innerWidth < 1100) {
+    sheetTab = '';
+    renderHUD();
+  }
+};
+
+window.addEventListener('keydown', (e) => {
+  if (isTypingTarget()) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const logOpen = document.getElementById('log-backdrop')?.style.display === 'flex';
+  if (e.key === 'Escape' && logOpen) {
+    toggleLog(false);
+    return;
+  }
+  if (e.key === 'l' || e.key === 'L') {
+    e.preventDefault();
+    toggleLog();
+    return;
+  }
+  if (!engine || !isHumanTurn()) return;
+  const phase = engine.state.phase;
+  if ((e.key === ' ' || e.key === 'r' || e.key === 'R') && phase === 'roll') {
+    e.preventDefault();
+    document.querySelector<HTMLButtonElement>('#actions .act-cta.primary')?.click();
+  } else if ((e.key === 'e' || e.key === 'E' || e.key === 'Enter') && phase === 'main') {
+    e.preventDefault();
+    clearUndo();
+    tryAction(() => engine!.endTurn());
+    afterStateChange();
+  } else if ((e.key === 'b' || e.key === 'B') && phase === 'main') {
+    e.preventDefault();
+    sheetTab = sheetTab === 'build' ? '' : 'build';
+    renderHUD();
+  } else if ((e.key === 't' || e.key === 'T') && phase === 'main') {
+    e.preventDefault();
+    sheetTab = sheetTab === 'bank' ? '' : 'bank';
+    renderHUD();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  persistGame();
+  if (document.visibilityState === 'visible' && engine) void requestWake();
+});
+window.addEventListener('pagehide', () => persistGame());
 
 const menuBtn = $('menu-btn');
 const appMenu = $('app-menu');
@@ -1594,10 +2243,61 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeAppMenu();
 });
 
-$('help').addEventListener('click', () => {
+const guideBtn = document.getElementById('game-guide');
+guideBtn?.addEventListener('click', () => {
   closeAppMenu();
   audio.play('click');
 });
+
+function isTypingTarget(): boolean {
+  const el = document.activeElement;
+  return el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
+}
+
+function wireFullscreen(): void {
+  const fsBtn = document.getElementById('fs-btn');
+  if (!fsBtn) return;
+  const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  const fsApi = typeof (root as unknown as { requestFullscreen?: unknown }).requestFullscreen === 'function'
+    && typeof (document as unknown as { exitFullscreen?: unknown }).exitFullscreen === 'function';
+  const fsOn = () => fsBtn.classList.add('active');
+  const fsOff = () => fsBtn.classList.remove('active');
+  const fsApply = () => {
+    const active = fsApi ? document.fullscreenElement : doc.webkitFullscreenElement;
+    if (active) fsOn();
+    else fsOff();
+  };
+  const fsToggle = () => {
+    if (fsApi) {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen();
+        fsOff();
+      } else {
+        void root.requestFullscreen().then(fsOn).catch(() => {});
+      }
+      return;
+    }
+    if (root.webkitRequestFullscreen) {
+      void root.webkitRequestFullscreen().then(fsOn).catch(() => {});
+    } else {
+      pushToast('⚠️ Vollbild wird von diesem Browser nicht unterstützt.');
+    }
+  };
+  fsBtn.addEventListener('click', () => {
+    audio.play('click');
+    fsToggle();
+  });
+  document.addEventListener('fullscreenchange', fsApply);
+  document.addEventListener('webkitfullscreenchange', fsApply);
+  if (!fsApi) fsApply();
+  window.addEventListener('keydown', (e) => {
+    if (!((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
+    if (isTypingTarget()) return;
+    e.preventDefault();
+    fsToggle();
+  });
+}
 
 function onViewportChange(): void {
   if (!engine) return;
@@ -1612,8 +2312,24 @@ window.visualViewport?.addEventListener('scroll', onViewportChange);
 (globalThis as { __catanRecover?: () => void }).__catanRecover = () => app.recoverScene();
 
 {
+  const prod = (import.meta as { env?: { PROD?: boolean } }).env?.PROD === true;
+  if (prod && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      void navigator.serviceWorker.register('./sw.js').then((reg) => {
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          worker?.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              pushToast('Neue Version verfügbar – neu laden');
+            }
+          });
+        });
+      }).catch(() => {});
+    });
+  }
   wireAudioUi();
   wireDifficultyUi();
+  wireFullscreen();
   initHelp();
   initDiceStats(() => engine, () => {
     closeAppMenu();
@@ -1628,5 +2344,21 @@ window.visualViewport?.addEventListener('scroll', onViewportChange);
     audio.play('click');
     openPlayerStatus();
   });
-  showStartScreen();
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('debug')) {
+    // Test hook for CDP verification scripts (?debug)
+    (globalThis as Record<string, unknown>).__catanDebug = () => ({
+      app,
+      h: engine,
+      render: afterStateChange,
+      flash: devCardFlash,
+    });
+  }
+  const autostart = params.get('autostart') === '1';
+  if (autostart) {
+    $('start-backdrop').style.display = 'none';
+    startGame(getPlayerName(), getTotalPlayers(), getVpToWin());
+  } else {
+    showStartScreen();
+  }
 }

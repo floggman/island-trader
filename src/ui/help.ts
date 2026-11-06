@@ -129,10 +129,9 @@ const SECTIONS: HelpSection[] = [
       <h3>Maus &amp; Touch</h3>
       <ul>
         <li><strong>Ziehen</strong> (linke Maustaste) bzw. <strong>ein Finger</strong> – Karte verschieben</li>
-        <li><strong>Rechte Maustaste ziehen</strong> bzw. <strong>zwei Finger drehen</strong> – Insel drehen/kippen</li>
         <li><strong>Scrollen</strong> bzw. <strong>zwei Finger zoomen</strong> – Näher / weiter</li>
         <li><strong>Tippen / Klicken</strong> – Felder und Bauplätze wählen</li>
-        <li><strong>Würfeln</strong> – zwei 3D-Würfel fallen auf die Insel</li>
+        <li><strong>Würfeln</strong> – zwei Würfel rollen über die Insel</li>
       </ul>
       <p>Aktionen erscheinen unten mittig im Spielfeld, sobald du am Zug bist. Ereignisse werden kurz beim aktiven Avatar angezeigt. Oben links öffnet das Menü (Neues Spiel, Hilfe).</p>
       <h3>Sonstiges</h3>

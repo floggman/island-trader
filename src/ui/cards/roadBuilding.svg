@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7fc3dc"/>
+      <stop offset="1" stop-color="#e8e2c0"/>
+    </linearGradient>
+    <linearGradient id="hill1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fbf5a"/>
+      <stop offset="1" stop-color="#4f8a35"/>
+    </linearGradient>
+    <linearGradient id="hill2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6aa645"/>
+      <stop offset="1" stop-color="#2f6526"/>
+    </linearGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d8b98a"/>
+      <stop offset="1" stop-color="#9a7148"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e3e8ee"/>
+      <stop offset="1" stop-color="#6d7a88"/>
+    </linearGradient>
+    <linearGradient id="handle" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b07a43"/>
+      <stop offset="1" stop-color="#5d3818"/>
+    </linearGradient>
+  </defs>
+  <rect width="200" height="150" fill="url(#sky)"/>
+  <circle cx="40" cy="30" r="12" fill="#fff6d0"/>
+  <g fill="#fff" opacity=".85"><ellipse cx="130" cy="26" rx="18" ry="6"/><ellipse cx="144" cy="22" rx="12" ry="6"/><ellipse cx="70" cy="40" rx="12" ry="4"/></g>
+  <path d="M0 78 Q40 58 90 70 T200 64 V150 H0Z" fill="#a9c97b"/>
+  <g stroke="#4a3220" stroke-width=".7">
+    <path d="M128 70 v-8 l5 -5 l5 5 v8z" fill="#efe3c6"/><path d="M127 62 l6 -6 l6 6z" fill="#b84a32"/>
+    <path d="M140 70 v-6 l4 -4 l4 4 v6z" fill="#efe3c6"/><path d="M139 64 l5 -5 l5 5z" fill="#b84a32"/>
+    <path d="M150 69 v-12 h6 v12z" fill="#e2d4b2"/><path d="M149 57 l4 -7 l4 7z" fill="#8c3626"/>
+  </g>
+  <path d="M0 98 Q60 74 120 90 T200 86 V150 H0Z" fill="url(#hill1)"/>
+  <path d="M60 150 C70 128 120 120 112 104 C106 92 128 82 136 72 L142 72 C138 84 120 94 126 104 C138 124 104 134 112 150Z" fill="url(#road)" stroke="#6e4c2c" stroke-width="1"/>
+  <g fill="#7d5a36" opacity=".55">
+    <ellipse cx="84" cy="140" rx="4" ry="1.6"/><ellipse cx="96" cy="132" rx="4" ry="1.6"/><ellipse cx="108" cy="126" rx="3.5" ry="1.4"/><ellipse cx="116" cy="116" rx="3" ry="1.3"/><ellipse cx="117" cy="104" rx="2.6" ry="1.1"/><ellipse cx="124" cy="94" rx="2.2" ry="1"/><ellipse cx="132" cy="84" rx="2" ry=".9"/>
+  </g>
+  <path d="M0 122 Q30 110 62 122 L56 150 H0Z" fill="url(#hill2)"/>
+  <path d="M200 116 Q170 108 132 124 L128 150 H200Z" fill="url(#hill2)"/>
+  <g><rect x="22" y="104" width="3" height="10" fill="#5d3818"/><circle cx="23.5" cy="100" r="8" fill="#2e6a2a"/><circle cx="20" cy="98" r="4" fill="#4c8f38"/>
+     <rect x="172" y="98" width="3" height="10" fill="#5d3818"/><circle cx="173.5" cy="94" r="7" fill="#2e6a2a"/><circle cx="170.5" cy="92" r="3.5" fill="#4c8f38"/></g>
+  <g stroke="#3d2410" stroke-width="1" stroke-linejoin="round">
+    <rect x="147" y="96" width="4" height="34" fill="url(#handle)"/>
+    <path d="M136 98 H164 L170 103 L164 108 H136Z" fill="#c99556"/>
+    <path d="M162 112 H134 L128 117 L134 122 H162Z" fill="#b5803f"/>
+  </g>
+  <g stroke="#2b2016" stroke-width="1.1" stroke-linejoin="round">
+    <g transform="rotate(32 46 128)">
+      <rect x="43.5" y="96" width="5" height="50" rx="2" fill="url(#handle)"/>
+      <path d="M28 98 Q46 86 64 98 L60 101 Q46 94 32 101Z" fill="url(#steel)"/>
+    </g>
+    <g transform="rotate(-30 46 128)">
+      <rect x="43.5" y="100" width="5" height="46" rx="2" fill="url(#handle)"/>
+      <rect x="34" y="92" width="24" height="11" rx="2" fill="url(#steel)"/>
+    </g>
+  </g>
+</svg>

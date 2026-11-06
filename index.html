@@ -6,10 +6,11 @@
     <meta name="theme-color" content="#0c1e28" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>Island Trader</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,600;9..144,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Island Trader 2D</title>
+    <link rel="preload" href="./src/fonts/f1.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./src/fonts/f3.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./src/fonts/faces.css" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 28,9 28,23 16,30 4,23 4,9' fill='%232d6a4f' stroke='%2316283d' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23f5efe0'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='12' font-weight='bold' fill='%23c1121f'%3E6%3C/text%3E%3C/svg%3E" />
     <style>
       :root {
@@ -118,6 +119,10 @@
         height: 100% !important;
         z-index: 1;
       }
+      #scene canvas.board-2d {
+        touch-action: none;
+        cursor: grab;
+      }
       #scene::after {
         content: '';
         position: absolute;
@@ -133,7 +138,30 @@
         top: max(10px, env(safe-area-inset-top));
         left: max(10px, env(safe-area-inset-left));
         z-index: 25;
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
       }
+      #fs-btn {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        background: rgba(12, 24, 36, 0.82);
+        border: 1px solid var(--line);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255,255,255,0.08);
+        backdrop-filter: blur(12px) saturate(1.15);
+        cursor: pointer;
+        color: #e8e4d8;
+      }
+      #fs-btn svg { width: 20px; height: 20px; display: block; }
+      #fs-btn .fs-exit { display: none; }
+      #fs-btn.active .fs-enter { display: none; }
+      #fs-btn.active .fs-exit { display: block; }
+      #fs-btn:active { transform: scale(0.94); }
+      #fs-btn.hidden { display: none; }
       #menu-btn {
         width: 44px;
         height: 44px;
@@ -254,60 +282,178 @@
       #action-bar {
         position: absolute;
         left: 50%;
-        bottom: max(12px, env(safe-area-inset-bottom));
+        top: max(12px, env(safe-area-inset-top));
         transform: translateX(-50%);
         z-index: 12;
-        width: min(420px, calc(100% - 24px));
+        width: min(460px, calc(100% - 140px));
         display: flex;
         flex-direction: column;
-        gap: 0.45rem;
+        align-items: stretch;
+        gap: 0.4rem;
         pointer-events: none;
       }
       #action-bar:empty { display: none; }
       #action-bar:has(#actions:empty):has(#hint:empty) { display: none; }
       #action-bar > * { pointer-events: auto; }
       #hint {
-        font-size: 0.8rem;
+        align-self: center;
+        font-size: 0.84rem;
         line-height: 1.35;
         text-align: center;
-        padding: 0.4rem 0.7rem;
-        border-radius: 12px;
-        background: rgba(12, 24, 36, 0.78);
-        border: 1px solid rgba(255,255,255,0.1);
-        box-shadow: 0 6px 18px rgba(0,0,0,0.25);
-        backdrop-filter: blur(10px);
+        padding: 0.42rem 0.9rem;
+        border-radius: 999px;
+        background: linear-gradient(180deg, rgba(16, 32, 46, 0.92), rgba(10, 22, 32, 0.92));
+        border: 1px solid rgba(212, 175, 55, 0.32);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+        backdrop-filter: blur(12px);
         font-family: var(--font-display);
-        font-weight: 500;
-        letter-spacing: 0.01em;
+        font-weight: 600;
+        letter-spacing: 0.015em;
       }
       #hint:empty { display: none; }
+      #dice-badge {
+        position: absolute;
+        top: max(12px, env(safe-area-inset-top));
+        left: calc(max(10px, env(safe-area-inset-left)) + 104px);
+        z-index: 15;
+        height: 44px;
+        display: inline-flex;
+        align-items: center;
+        padding: 0 0.85rem;
+        border-radius: 14px;
+        background: linear-gradient(180deg, rgba(16, 32, 46, 0.92), rgba(10, 20, 30, 0.92));
+        border: 1px solid rgba(212, 175, 55, 0.42);
+        font-size: 0.92rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: #f8f1dc;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        backdrop-filter: blur(12px);
+      }
+      #dice-badge[hidden] { display: none; }
+      #view-reset {
+        position: absolute;
+        left: max(12px, env(safe-area-inset-left));
+        top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+        z-index: 16;
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        background: rgba(12, 24, 36, 0.88);
+        border: 1px solid var(--line);
+        color: #f3ecd8;
+      }
+      #view-reset[hidden] { display: none; }
+      #place-tip {
+        position: absolute; z-index: 19; pointer-events: none;
+        max-width: 220px; padding: 0.35rem 0.5rem; border-radius: 10px;
+        background: rgba(12, 24, 36, 0.94); border: 1px solid var(--gold-dim);
+        font-size: 0.75rem;
+      }
+      #place-chip {
+        position: absolute;
+        z-index: 18;
+        display: flex;
+        gap: 6px;
+      }
+      #place-chip button {
+        min-height: 36px;
+        padding: 0.2rem 0.55rem;
+        border-radius: 999px;
+      }
+      .act-note { display: block; color: #e07a5f; font-size: 0.72rem; margin-top: 0.15rem; }
+      .menu-check { display: flex; gap: 0.45rem; align-items: center; font-size: 0.86rem; margin: 0.35rem 0; cursor: pointer; }
+      .color-swatches { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
+      .color-swatch {
+        width: 28px; height: 28px; min-height: 28px; padding: 0;
+        border-radius: 50%;
+        background: var(--swatch, #e8a317);
+        border: 2px solid rgba(255, 255, 255, 0.32);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        cursor: pointer;
+        transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+      }
+      .color-swatch.active {
+        border-color: #fff8e6;
+        box-shadow: 0 0 0 2px var(--gold), 0 4px 10px rgba(0, 0, 0, 0.5);
+        transform: scale(1.1);
+      }
+      #log-backdrop {
+        display: none; position: fixed; inset: 0; z-index: 40;
+        background: rgba(4, 10, 16, 0.55); align-items: flex-end; justify-content: center;
+      }
+      #log-modal {
+        width: min(520px, 100%); max-height: min(70dvh, 640px); overflow: auto;
+        background: #122433; border-radius: 16px 16px 0 0; padding: 0.8rem 1rem 1.2rem;
+      }
+      #log-header { display: flex; justify-content: space-between; align-items: center; }
+      .log-head { margin-top: 0.7rem; font-weight: 700; color: #f0d878; }
+      .log-line { font-size: 0.86rem; padding: 0.12rem 0; }
+      @media (min-width: 1100px) {
+        #action-bar {
+          left: auto;
+          top: max(16px, env(safe-area-inset-top));
+          right: 16px;
+          transform: none;
+          width: min(380px, 32vw);
+          max-height: calc(100% - 32px);
+          overflow: auto;
+        }
+      }
       #actions {
         display: flex;
         flex-direction: column;
-        gap: 0.45rem;
-        padding: 0.55rem;
-        border-radius: 16px;
-        background: rgba(10, 22, 32, 0.84);
-        border: 1px solid var(--line);
-        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255,255,255,0.08);
+        gap: 0.5rem;
+        padding: 0.6rem;
+        border-radius: 18px;
+        background: linear-gradient(180deg, rgba(16, 30, 44, 0.92), rgba(9, 20, 30, 0.94));
+        border: 1px solid rgba(212, 175, 55, 0.28);
+        box-shadow: 0 16px 42px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.1);
         backdrop-filter: blur(16px) saturate(1.2);
       }
       #actions:empty { display: none; }
 
-      .act-group { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+      .act-group { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
       .act-group.stack { grid-template-columns: 1fr; }
       .act-btn {
-        display: flex; flex-direction: column; align-items: flex-start; gap: 0.18rem;
-        text-align: left; padding: 0.55rem 0.65rem; min-height: 52px;
-        border-radius: 12px;
+        display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem;
+        text-align: left; padding: 0.6rem 0.7rem; min-height: 54px;
+        border-radius: 13px;
+        background: linear-gradient(180deg, rgba(32, 52, 72, 0.78), rgba(20, 36, 52, 0.82));
+        border: 1px solid rgba(255, 255, 255, 0.12);
       }
-      .act-btn .act-title { font-weight: 650; font-size: 0.84rem; line-height: 1.2; }
-      .act-cost { display: flex; gap: 0.18rem; font-size: 0.72rem; opacity: 0.8; }
+      .act-btn .act-title { font-weight: 700; font-size: 0.86rem; line-height: 1.2; }
+      .act-cost {
+        display: inline-flex; gap: 0.22rem; font-size: 0.74rem;
+        padding: 0.1rem 0.4rem; border-radius: 999px;
+        background: rgba(8, 18, 28, 0.55); border: 1px solid rgba(255, 255, 255, 0.08);
+      }
       .act-cta {
-        width: 100%; min-height: 44px; font-size: 0.95rem; font-weight: 700;
+        width: 100%; min-height: 46px; font-size: 0.96rem; font-weight: 700;
         font-family: var(--font-display);
         letter-spacing: 0.02em;
-        border-radius: 12px;
+        border-radius: 13px;
+      }
+      .sheet-head {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 0.45rem; padding-bottom: 0.35rem;
+        border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+      }
+      .sheet-title {
+        font-family: var(--font-display);
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #f0d878;
+      }
+      .sheet-close {
+        width: 26px; height: 26px; min-height: 26px; padding: 0;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        line-height: 1;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
       }
       .act-trade {
         display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.35rem; align-items: end;
@@ -550,7 +696,11 @@
         display: none; z-index: 20; text-align: center;
         box-shadow: 0 24px 60px rgba(0,0,0,0.5), 0 0 40px rgba(212,175,55,0.18);
         backdrop-filter: blur(14px);
-        animation: start-rise 0.55s cubic-bezier(0.22, 0.8, 0.25, 1) both;
+        animation: banner-rise 0.55s cubic-bezier(0.22, 0.8, 0.25, 1) both;
+      }
+      @keyframes banner-rise {
+        from { opacity: 0; transform: translate(-50%, calc(-50% + 18px)) scale(0.98); }
+        to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
       }
       #banner small { font-family: var(--font-body); font-weight: 500; opacity: 0.8; }
       #help-backdrop {
@@ -715,18 +865,6 @@
       .status-card-ico { font-size: 1.25rem; text-align: center; }
       .status-card-meta { font-size: 0.72rem; opacity: 0.72; margin-top: 0.1rem; }
       .status-card-n { font-weight: 800; font-size: 1.05rem; color: var(--gold); }
-      .hand-cards {
-        display: flex; flex-direction: column; gap: 0.3rem;
-        margin-bottom: 0.5rem;
-      }
-      .hand-card {
-        font-size: 0.78rem;
-        padding: 0.35rem 0.45rem;
-        border-radius: 8px;
-        background: rgba(8, 20, 28, 0.45);
-        display: flex; justify-content: space-between; gap: 0.4rem;
-      }
-      .hand-card .muted { opacity: 0.65; font-size: 0.7rem; }
       .dice-stats-empty { opacity: 0.75; margin: 0.2rem 0; }
       .dice-stats-meta {
         margin: 0 0 0.65rem; font-size: 0.78rem; opacity: 0.72;
@@ -899,17 +1037,6 @@
         font-size: 0.92rem;
         letter-spacing: 0.02em;
       }
-      .variant-link {
-        display: block;
-        margin: 0.1rem 0 0.15rem;
-        text-align: center;
-        color: var(--gold);
-        font-size: 0.78rem;
-        font-weight: 650;
-        text-decoration: none;
-        opacity: 0.85;
-      }
-      .variant-link:hover { opacity: 1; text-decoration: underline; }
       #start-modal label {
         font-size: 0.72rem;
         color: #e8e4d8;
@@ -1071,10 +1198,22 @@
         margin-top: 4px; font-size: 0.72rem; opacity: 0.9; min-height: 1em;
         letter-spacing: 0.02em;
       }
+      .avatar[data-player="0"] {
+        width: 196px;
+        padding: 11px 10px 9px;
+      }
+      .avatar[data-player="0"] .avatar-res-item {
+        font-size: 1.05rem;
+        padding: 4px 0 3px;
+      }
+      .avatar[data-player="0"] .avatar-res-item b {
+        font-size: 0.78rem;
+      }
       .corner-bl { left: 12px; bottom: 12px; }
       .corner-br { right: 12px; bottom: 12px; }
       .corner-tr { right: 12px; top: 12px; }
-      .corner-tl { left: 12px; top: 12px; }
+      .corner-tl { left: 12px; top: 64px; }
+      #dev-card-flash-layer { position: absolute; inset: 0; pointer-events: none; z-index: 23; display: grid; place-items: center; }
       .res-fly {
         position: absolute; font-size: 42px; line-height: 1; pointer-events: none; z-index: 8;
         width: 64px; height: 64px;
@@ -1102,10 +1241,22 @@
           font-size: 16px;
         }
         #menu-btn { width: 40px; height: 40px; }
+        #fs-btn { width: 40px; height: 40px; }
+        #dice-badge {
+          left: calc(max(10px, env(safe-area-inset-left)) + 96px);
+          height: 40px;
+          font-size: 0.82rem;
+          padding: 0 0.65rem;
+        }
+        #view-reset {
+          width: 40px;
+          height: 40px;
+          top: calc(max(10px, env(safe-area-inset-top)) + 48px);
+        }
         #app-menu { min-width: min(260px, calc(100vw - 24px)); }
         #action-bar {
           width: min(100% - 12px, 400px);
-          bottom: max(8px, env(safe-area-inset-bottom));
+          top: calc(max(8px, env(safe-area-inset-top)) + 58px);
         }
         .dock-btn { min-height: 52px; }
         .act-dock { gap: 0.3rem; }
@@ -1114,15 +1265,15 @@
         .act-trade { grid-template-columns: 1fr; gap: 0.45rem; }
         .act-trade-arrow { display: none; }
         #trade-btn, #player-trade-btn, #wildcard-btn { margin-top: 0.15rem; }
-        #actions:has(> .trade-hand) {
+        #actions:has(> .act-sheet) {
           max-height: min(70dvh, calc(100dvh - env(safe-area-inset-top) - 4.5rem));
           overflow: hidden;
         }
-        #actions:has(> .trade-hand) .act-dock { flex-shrink: 0; }
-        #actions:has(> .trade-hand) .act-sheet {
+        #actions:has(> .act-sheet) .act-dock { flex-shrink: 0; }
+        #actions:has(> .act-sheet) .act-sheet {
           min-height: 0;
           overflow-y: auto;
-          max-height: min(46dvh, calc(70dvh - 10.25rem));
+          max-height: min(48dvh, calc(70dvh - 8.5rem));
           -webkit-overflow-scrolling: touch;
           overscroll-behavior: contain;
         }
@@ -1131,6 +1282,22 @@
         #hint { font-size: 0.72rem; padding: 0.35rem 0.55rem; }
         .steal-btn { font-size: 0.82rem; padding: 0.55rem 0.85rem; max-width: calc(100vw - 24px); }
         .avatar { width: 72px; padding: 3px 4px 2px; }
+        .avatar[data-player="0"] {
+          width: 176px;
+          padding: 5px 6px 5px;
+        }
+        .avatar[data-player="0"] .avatar-res {
+          display: grid;
+          margin-top: 3px;
+          padding-top: 4px;
+        }
+        .avatar[data-player="0"] .avatar-res-item {
+          font-size: 0.88rem;
+          padding: 2px 0 1px;
+        }
+        .avatar[data-player="0"] .avatar-res-item b {
+          font-size: 0.68rem;
+        }
         .avatar img { width: 28px; height: 28px; border-width: 2px; }
         .avatar-name { font-size: 0.62rem; }
         .avatar-vp, button.avatar-vp { font-size: 0.58rem; margin-bottom: 0; }
@@ -1185,7 +1352,7 @@
         }
         #start-modal .brand { font-size: 1.85rem; }
         #start-game { min-height: 48px; }
-        #banner { width: min(92vw, 420px); padding: 1.1rem 1.2rem; font-size: 1.15rem; left: 50%; }
+        #banner { position: fixed; top: 50%; left: 50%; width: min(calc(100vw - 2rem), 420px); max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 1.1rem 1.2rem; font-size: 1.15rem; }
       }
     </style>
   </head>
@@ -1193,22 +1360,44 @@
     <main>
       <div id="scene">
         <div id="menu-root">
+          <button id="fs-btn" type="button" title="Vollbild (Taste F)" aria-label="Vollbild umschalten">
+            <svg class="fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+            </svg>
+            <svg class="fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+            </svg>
+          </button>
           <button id="menu-btn" type="button" aria-expanded="false" aria-controls="app-menu" title="Menü">
             <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
           </button>
           <div id="app-menu" role="menu">
-            <div class="menu-title">Island Trader</div>
+            <div class="menu-title">Island Trader 2D</div>
             <button id="new-game" type="button" role="menuitem">🎮 Neues Spiel</button>
+            <button id="game-guide" type="button" role="menuitem" title="Spielanleitung (Schnellstart)">📖 Spielanleitung</button>
             <button id="player-status-btn" type="button" role="menuitem" title="Punkte und Karten (Taste P)">🏆 Meine Punkte</button>
             <button id="dice-stats-btn" type="button" role="menuitem" title="Würfelstatistik (Taste S)">📊 Würfelstatistik</button>
-            <button id="help" type="button" role="menuitem" title="Regeln und Hilfe (Taste H)">❓ Hilfe</button>
+            <button id="open-log" type="button" role="menuitem" title="Protokoll (Taste L)">📜 Protokoll</button>
+            <div class="menu-setting">
+              <label for="menu-bot-pace">Bot-Tempo</label>
+              <select id="menu-bot-pace" aria-label="Bot-Tempo">
+                <option value="slow">Langsam</option>
+                <option value="normal" selected>Normal</option>
+                <option value="fast">Schnell</option>
+              </select>
+            </div>
+            <div class="menu-setting">
+              <label>Deine Farbe</label>
+              <div id="menu-player-colors" class="color-swatches" role="radiogroup" aria-label="Deine Spielsteinfarbe"></div>
+            </div>
+            <label class="menu-check"><input id="menu-placement-aid" type="checkbox" checked /> Wahrscheinlichkeiten beim Bau anzeigen</label>
             <div class="vol-block">
               <div class="menu-setting">
                 <label for="menu-bot-diff">Schwierigkeit</label>
                 <select id="menu-bot-diff" aria-label="Bot-Schwierigkeit">
-                  <option value="easy">Leicht</option>
+                  <option value="easy" selected>Leicht</option>
                   <option value="normal">Normal</option>
-                  <option value="hard" selected>Schwer</option>
+                  <option value="hard">Schwer</option>
                 </select>
               </div>
               <div class="vol-row">
@@ -1222,7 +1411,9 @@
             </div>
           </div>
         </div>
-        <div id="toast-stack"></div>
+        <div id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+        <button id="view-reset" type="button" hidden title="Ansicht zurücksetzen" aria-label="Ansicht zurücksetzen">⤢</button>
+        <div id="dice-badge" hidden></div>
         <div id="steal-layer"></div>
         <div id="action-bar">
           <div id="hint"></div>
@@ -1234,17 +1425,20 @@
     <div id="start-backdrop">
       <div id="start-modal">
         <h1 class="brand">ISLAND <em>TRADER</em></h1>
-        <p class="subtitle">Siedeln, handeln, gewinnen — gegen Bots</p>
-        <a class="variant-link" href="./2d/">Zur 2D-Variante</a>
+        <p class="subtitle">2D-Ansicht — siedeln, handeln, gewinnen</p>
         <div class="field">
           <label for="player-name">Dein Name</label>
           <input id="player-name" maxlength="20" placeholder="Spieler 1" autocomplete="off" />
         </div>
         <div class="field">
+          <label>Deine Spielsteinfarbe</label>
+          <div id="start-player-colors" class="color-swatches" role="radiogroup" aria-label="Deine Spielsteinfarbe"></div>
+        </div>
+        <div class="field">
           <label for="total-players">Spieler</label>
           <select id="total-players">
-            <option value="2">2 Spieler (1 Bot)</option>
-            <option value="3" selected>3 Spieler (2 Bots)</option>
+            <option value="2" selected>2 Spieler (1 Bot)</option>
+            <option value="3">3 Spieler (2 Bots)</option>
             <option value="4">4 Spieler (3 Bots)</option>
           </select>
         </div>
@@ -1252,17 +1446,17 @@
           <label for="vp-to-win">Siegpunkte zum Gewinn</label>
           <select id="vp-to-win" aria-label="Siegpunkte zum Gewinn">
             <option value="8">8 Siegpunkte — kurzes Spiel</option>
-            <option value="10" selected>10 Siegpunkte — klassisch</option>
-            <option value="12">12 Siegpunkte — längeres Spiel</option>
+            <option value="10">10 Siegpunkte — klassisch</option>
+            <option value="12" selected>12 Siegpunkte — längeres Spiel</option>
             <option value="15">15 Siegpunkte — episch</option>
           </select>
         </div>
         <div class="field">
           <label for="start-bot-diff">Schwierigkeit</label>
           <select id="start-bot-diff" aria-label="Bot-Schwierigkeit">
-            <option value="easy">Leicht — nachsichtige Bots</option>
+            <option value="easy" selected>Leicht — nachsichtige Bots</option>
             <option value="normal">Normal — ausgewogen</option>
-            <option value="hard" selected>Schwer — starke Bots</option>
+            <option value="hard">Schwer — starke Bots</option>
           </select>
         </div>
         <div class="start-vols">
@@ -1276,13 +1470,16 @@
             <input id="start-vol-sfx" type="range" min="0" max="100" value="70" />
           </div>
         </div>
+        <label class="menu-check"><input id="start-placement-aid" type="checkbox" checked /> Wahrscheinlichkeiten beim Häuserbau anzeigen</label>
+        <label class="menu-check"><input id="calm-first-round" type="checkbox" /> Kein Räuber in der ersten Runde</label>
+        <button id="resume-game" class="primary" hidden type="button">▶️ Spiel fortsetzen</button>
         <button id="start-game" class="primary">Spiel starten</button>
       </div>
     </div>
     <div id="help-backdrop">
-      <div id="help-modal">
+      <div id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
         <div id="help-header">
-          <h2>❓ Island Trader - Hilfe</h2>
+          <h2 id="help-title">📖 Island Trader 2D – Spielanleitung</h2>
           <button id="help-close">✕</button>
         </div>
         <div id="help-tabs"></div>
@@ -1298,6 +1495,15 @@
         <div id="dice-stats-body"></div>
       </div>
     </div>
+    <div id="log-backdrop">
+      <div id="log-modal">
+        <div id="log-header">
+          <h2>📜 Protokoll</h2>
+          <button id="log-close" type="button" aria-label="Protokoll schließen">✕</button>
+        </div>
+        <div id="log-body"></div>
+      </div>
+    </div>
     <div id="player-status-backdrop">
       <div id="player-status-modal">
         <div id="player-status-header">
@@ -1307,6 +1513,6 @@
         <div id="player-status-body"></div>
       </div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
