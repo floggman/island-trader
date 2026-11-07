@@ -328,12 +328,15 @@ export function avatarCenter(container: HTMLElement, playerId: number): { x: num
 }
 
 /** Top-center of an avatar, relative to the scene container (for toasts / steal buttons). */
-export function avatarTopCenter(container: HTMLElement, playerId: number): { x: number; y: number } | null {
+export function avatarTopCenter(
+  container: HTMLElement,
+  playerId: number,
+): { x: number; y: number; bottom: number } | null {
   const el = layer?.querySelector(`[data-player="${playerId}"]`) as HTMLElement | null;
   if (!el) return null;
   const cr = el.getBoundingClientRect();
   const cc = container.getBoundingClientRect();
-  return { x: cr.left + cr.width / 2 - cc.left, y: cr.top - cc.top };
+  return { x: cr.left + cr.width / 2 - cc.left, y: cr.top - cc.top, bottom: cr.bottom - cc.top };
 }
 
 export function avatarPulse(playerId: number): void {
@@ -358,12 +361,13 @@ export function positionToastStack(container: HTMLElement, playerId: number): vo
   const pad = 12;
   const cw = container.clientWidth;
   const ch = container.clientHeight;
-  const pos = avatarTopCenter(container, playerId) ?? { x: cw / 2, y: ch * 0.2 };
+  const pos = avatarTopCenter(container, playerId) ?? { x: cw / 2, y: ch * 0.2, bottom: ch * 0.2 };
   const sw = Math.min(stack.offsetWidth || 220, cw - pad * 2);
   const below = pos.y < ch * 0.38;
   stack.classList.toggle('below', below);
   const x = Math.min(Math.max(pos.x, pad + sw / 2), cw - pad - sw / 2);
-  let y = below ? pos.y + 4 : Math.max(pad, pos.y - 8);
+  // Avatar near the top (mobile layout): stack hangs below it instead of covering it
+  let y = below ? pos.bottom - 2 : Math.max(pad, pos.y - 8);
   if (!below) {
     y = Math.max(pad + 36, y);
   } else {

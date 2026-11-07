@@ -108,20 +108,22 @@
   #fs-btn svg { width: 17px; height: 17px; }
   #menu-btn .burger { width: 16px; gap: 4px; }
   #dice-badge { top: max(6px, env(safe-area-inset-top)); left: calc(max(6px, env(safe-area-inset-left)) + 78px); height: 34px; font-size: .74rem; padding: 0 .5rem; border-radius: 10px; }
-  #view-reset { width: 34px; height: 34px; top: calc(max(6px, env(safe-area-inset-top)) + 40px); left: max(6px, env(safe-area-inset-left)); }
+  /* „Ansicht zurücksetzen“ unter dem eigenen Avatar (der oben links sitzt) */
+  #view-reset { width: 34px; height: 34px; top: calc(max(6px, env(safe-area-inset-top)) + 122px); left: max(6px, env(safe-area-inset-left)); }
 
-  /* Aktionsleiste direkt unter der Knopfzeile, Hinweis rechts daneben */
+  /* Bedienung unten (Daumenbereich): Hinweis über dem Dock, Panels öffnen nach oben */
   #action-bar {
-    top: max(6px, env(safe-area-inset-top)); width: calc(100% - 12px); gap: 5px;
+    top: auto; bottom: max(6px, env(safe-area-inset-bottom)); width: calc(100% - 12px); gap: 5px;
   }
   #hint {
-    align-self: flex-end; box-sizing: border-box;
-    width: calc(100% - 174px); min-height: 34px; margin: 0;
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-    font-size: .62rem; line-height: 1.22; padding: .22rem .55rem; border-radius: 10px; text-align: left;
+    align-self: center; box-sizing: border-box;
+    max-width: 100%; margin: 0;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+    font-size: .64rem; line-height: 1.22; padding: .22rem .6rem; border-radius: 10px; text-align: center;
   }
-  #action-bar:has(#hint:empty) #actions { margin-top: 39px; }
   #actions { padding: .3rem; gap: .3rem; border-radius: 12px; }
+  #actions > .act-dock { order: 2; }
+  #actions > .act-dock ~ .act-sheet { padding-top: 0; padding-bottom: .35rem; border-top: 0; border-bottom: 1px solid var(--gold-dim); }
   .act-dock { gap: .22rem; }
   .dock-btn { min-height: 40px; padding: .18rem .05rem; border-radius: 9px; }
   .dock-ico { font-size: 1rem; }
@@ -151,11 +153,11 @@
   .toast { font-size: .64rem; padding: .24rem .5rem; }
   #toast-stack .toast:not(:nth-last-child(-n+2)) { display: none; }
 
-  /* Avatare kompakt, ganz unten in den Ecken */
-  .corner-bl { left: 6px; bottom: max(6px, env(safe-area-inset-bottom)); }
-  .corner-br { right: 6px; bottom: max(6px, env(safe-area-inset-bottom)); }
-  .corner-tr { right: 6px; top: auto; bottom: calc(max(6px, env(safe-area-inset-bottom)) + 50px); }
-  .corner-tl { left: auto; right: 6px; top: auto; bottom: calc(max(6px, env(safe-area-inset-bottom)) + 100px); }
+  /* Avatare oben: eigener links unter der Knopfzeile, Gegner rechts untereinander */
+  .corner-bl { left: max(6px, env(safe-area-inset-left)); top: calc(max(6px, env(safe-area-inset-top)) + 42px); bottom: auto; }
+  .corner-br { right: max(6px, env(safe-area-inset-right)); top: max(6px, env(safe-area-inset-top)); bottom: auto; }
+  .corner-tr { right: max(6px, env(safe-area-inset-right)); top: calc(max(6px, env(safe-area-inset-top)) + 44px); bottom: auto; }
+  .corner-tl { left: auto; right: max(6px, env(safe-area-inset-right)); top: calc(max(6px, env(safe-area-inset-top)) + 88px); bottom: auto; }
   .avatar { width: 92px; padding: 4px 5px; column-gap: 4px; border-radius: 10px; }
   .avatar img { width: 26px; height: 26px; }
   .avatar-name { font-size: .58rem; }
