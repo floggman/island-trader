@@ -38,6 +38,7 @@ import { initGameOverStats, openGameOverStats, closeGameOverStats } from './ui/g
 import { initPlayerStatus, openPlayerStatus, refreshPlayerStatusIfOpen } from './ui/playerStatus';
 import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards, devCardHTML } from './ui/devCards';
 import './ui/cards/cards.css';
+import './ui/ui-compact.css';
 import { DICE_SETTLE_MS, productionFlyTiming, stealFlyTiming, tradeFlyTiming, type FlyAnimTiming } from './ui/resourceAnim';
 import { buildAvatars, updateAvatars, avatarCenter, avatarTopCenter, avatarPulse, bumpAvatarResource, bumpAvatarResourceIfCurrent, beginAvatarResourceAnim, endAvatarResourceAnim, syncAvatarResources, holdResourcesUntilProductionAnim, takeProductionHold, releaseAvatarResourceHold, isAvatarResourceAnimActive, resourceAnimEpoch, pushToast, positionToastStack, clearToasts, setOnHumanStatusClick } from './ui/avatars';
 
@@ -1334,6 +1335,12 @@ function renderHUD(): void {
             audio.play('click');
             tryAction(() => playDevCard(type));
           });
+          row.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              row.click();
+            }
+          });
         }
         hand.appendChild(row);
       }
@@ -1353,7 +1360,7 @@ function renderHUD(): void {
       hand.appendChild(overview);
       sheet.appendChild(hand);
       const cards = document.createElement('div');
-      cards.className = 'act-group';
+      cards.className = 'act-group stack';
       addBtn(cards, '🃏 Karte kaufen', () => tryAction(() => {
         clearUndo();
         engine!.buyDevCard();
@@ -1366,13 +1373,7 @@ function renderHUD(): void {
           ? 'keine Karten mehr übrig'
           : blockReason(pid, { sheep: 1, wheat: 1, ore: 1 }, 1, 1, 'Karten'),
       });
-      if (!s.playedDevThisTurn) {
-        const playable = new Set(s.players[pid].devCards);
-        if (playable.has('knight')) addBtn(cards, '⚔️ Ritter', () => playDevCard('knight'), { cls: 'danger' });
-        if (playable.has('roadBuilding')) addBtn(cards, '🛠️ Straßenbau', () => playDevCard('roadBuilding'));
-        if (playable.has('yearOfPlenty')) addBtn(cards, '✨ Erfindung', () => playDevCard('yearOfPlenty'));
-        if (playable.has('monopoly')) addBtn(cards, '💰 Monopol', () => playDevCard('monopoly'));
-      }
+      // Playable cards are played by tapping them in the hand above
       sheet.appendChild(cards);
       box.appendChild(sheet);
     }
