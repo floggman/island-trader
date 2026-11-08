@@ -1,6 +1,6 @@
 import type { Board, Hex } from '../core';
 import { BoardView, type HitObject } from './boardView';
-import { computeFit, type Insets } from './fitCamera';
+import { barResizeNeedsRefit, computeFit, type Insets } from './fitCamera';
 
 export class App {
   private canvas: HTMLCanvasElement;
@@ -54,11 +54,14 @@ export class App {
     window.visualViewport?.addEventListener('resize', resize);
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(() => this.onResize()).observe(container);
-      const bar = container.querySelector('#action-bar');
+      const bar = container.querySelector('#action-bar') as HTMLElement | null;
       if (bar) {
+        let barVisible = bar.offsetHeight > 0;
         new ResizeObserver(() => {
           if (!bar.querySelector('.act-sheet')) this.compactBar = bar.getBoundingClientRect().height;
-          if (!this.userAdjusted) this.onResize();
+          const visible = bar.offsetHeight > 0;
+          if (barResizeNeedsRefit(visible, barVisible, this.userAdjusted)) this.onResize();
+          barVisible = visible;
         }).observe(bar);
       }
     }

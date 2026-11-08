@@ -24,6 +24,7 @@ import {
   setVpToWin,
 } from './ui/gameSettings';
 import { clearSave, readSave, writeSave } from './ui/gameSave';
+import { detectStandaloneDisplay } from './ui/displayMode';
 import { vertexPipSum } from './core/game/pips';
 import type { Board, ResourceType } from './core/types';
 import { RESOURCES } from './core/types';
@@ -36,11 +37,11 @@ import { initHelp } from './ui/help';
 import { initDiceStats, refreshDiceStatsIfOpen } from './ui/diceStats';
 import { initGameOverStats, openGameOverStats, closeGameOverStats } from './ui/gameOverStats';
 import { initPlayerStatus, openPlayerStatus, refreshPlayerStatusIfOpen } from './ui/playerStatus';
-import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards, devCardHTML } from './ui/devCards';
+import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards, devCardHTML, removedDevCard } from './ui/devCards';
 import './ui/cards/cards.css';
 import './ui/ui-compact.css';
 import { DICE_SETTLE_MS, productionFlyTiming, stealFlyTiming, tradeFlyTiming, type FlyAnimTiming } from './ui/resourceAnim';
-import { buildAvatars, updateAvatars, avatarCenter, avatarTopCenter, avatarPulse, bumpAvatarResource, bumpAvatarResourceIfCurrent, beginAvatarResourceAnim, endAvatarResourceAnim, syncAvatarResources, holdResourcesUntilProductionAnim, takeProductionHold, releaseAvatarResourceHold, isAvatarResourceAnimActive, resourceAnimEpoch, pushToast, positionToastStack, clearToasts, setOnHumanStatusClick } from './ui/avatars';
+import { buildAvatars, updateAvatars, avatarCenter, avatarTopCenter, avatarPulse, bumpAvatarResource, beginAvatarResourceAnim, endAvatarResourceAnim, syncAvatarResources, holdResourcesUntilProductionAnim, takeProductionHold, releaseAvatarResourceHold, isAvatarResourceAnimActive, resourceAnimEpoch, pushToast, positionToastStack, clearToasts, setOnHumanStatusClick } from './ui/avatars';
 
 let currentBoard: Board | null = null;
 let engine: GameEngine | null = null;
@@ -1549,7 +1550,6 @@ function bankScreenPos(scene: HTMLElement): { x: number; y: number } {
 function spawnProductionAnimation(): void {
   if (!engine) return;
   const scene = $('scene');
-  const pulsed = new Set<number>();
   let iconIndex = 0;
   const held = takeProductionHold();
   const items = held.length ? held : engine.state.lastProduction.slice();
@@ -1617,13 +1617,6 @@ function spawnProductionAnimation(): void {
       count: f.amount,
       timing,
       startIndex: iconIndex,
-      onArrive: () => {
-        bumpAvatarResourceIfCurrent(epoch, f.player, f.resource, 1);
-        if (epoch === resourceAnimEpoch() && !pulsed.has(f.player)) {
-          pulsed.add(f.player);
-          avatarPulse(f.player);
-        }
-      },
       onComplete: () => {
         remaining -= 1;
         if (remaining > 0 || epoch !== resourceAnimEpoch()) return;
@@ -1858,8 +1851,21 @@ function botTurnTick(): void {
   if (!engine) return;
   const s = engine.state;
   if (s.winner !== null || s.current === 0 || s.pendingTradeOffer) return;
+  const botPlayer = s.current;
+  const devCardsBefore = s.players[botPlayer].devCards.slice();
   const diceBefore = s.dice?.join();
   const acted = botTurnStep(engine, getBotDifficulty(), { pauseHumanTrades: true });
+  const playedCard = removedDevCard(devCardsBefore, engine.state.players[botPlayer].devCards);
+  if (playedCard) {
+    spawnCardFxAtPlayer(botPlayer);
+    devCardFlash({
+      type: 'front',
+      kind: playedCard,
+      cap: `${engine.state.players[botPlayer].name} spielt ${DEV_CARD_INFO[playedCard].name}`,
+      dur: playedCard === 'monopoly' || playedCard === 'yearOfPlenty' ? 1500 : 1900,
+    });
+    audio.play('card');
+  }
   const rolled = !!engine.state.dice && engine.state.dice.join() !== diceBefore;
   if (rolled) {
     cancelDiceWait(false);
@@ -2274,6 +2280,13 @@ function isTypingTarget(): boolean {
 function wireFullscreen(): void {
   const fsBtn = document.getElementById('fs-btn');
   if (!fsBtn) return;
+  // Installierte PWA (Fullscreen/Standalone): kein Vollbild-Knopf und keine F-Taste – es gibt
+  // dort nichts umzuschalten, und Chrome zeigt in dem Fenster auch keinen Beenden-Hinweis.
+  if (detectStandaloneDisplay()) {
+    fsBtn.classList.add('hidden');
+    fsBtn.setAttribute('aria-hidden', 'true');
+    return;
+  }
   const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
   const doc = document as Document & { webkitFullscreenElement?: Element | null };
   const fsApi = typeof (root as unknown as { requestFullscreen?: unknown }).requestFullscreen === 'function'

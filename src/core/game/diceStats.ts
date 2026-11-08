@@ -47,6 +47,40 @@ export function summarizeDiceRolls(history: readonly DiceRollRecord[]): DiceStat
   return { total, bySum };
 }
 
+/** One histogram column: actual bars and the expected marker share a single axis. */
+export interface DiceBarHeights {
+  sum: number;
+  count: number;
+  /** % of the axis (0-100) for the actual bar */
+  actualPct: number;
+  /** % of the axis (0-100) for the expected-value marker */
+  expectedPct: number;
+  /** value the axis is scaled to (max actual count, at least the largest expectation) */
+  yMax: number;
+}
+
+/**
+ * Percentage heights for the dice histogram.
+ *
+ * Both series are projected onto **one** axis: the expected number of rolls per sum
+ * (`share * total`, i.e. up to `total/6` for the 7) is compared against the actual counts.
+ * Scaling the expectation by its own share (2.8 %…16.7 %) while the bars are scaled to the
+ * most frequent sum (100 %) put the marker permanently below — and behind — every bar, which
+ * made the "gold = expectation" legend invisible. The axis also covers the largest
+ * expectation so a marker can never exceed the track (a clamped marker would lie).
+ */
+export function diceBarHeights(summary: DiceStatsSummary): DiceBarHeights[] {
+  const expectedCounts = summary.bySum.map((s) => s.expectedShare * summary.total);
+  const yMax = Math.max(1, ...summary.bySum.map((s) => s.count), ...expectedCounts);
+  return summary.bySum.map((s, i) => ({
+    sum: s.sum,
+    count: s.count,
+    actualPct: Math.round((s.count / yMax) * 100),
+    expectedPct: Math.round((expectedCounts[i] / yMax) * 100),
+    yMax,
+  }));
+}
+
 export interface ResourceStat {
   resource: ResourceType;
   produced: number;

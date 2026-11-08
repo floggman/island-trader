@@ -174,8 +174,8 @@ export function renderGameOverHTML(engine: GameEngine): string {
 
     <h3>Würfelzahlen</h3>
     <p class="dice-stats-meta">${diceMeta}</p>
-    ${g.turns ? `<div class="dice-bars" role="img" aria-label="Häufigkeit der Würfelsummen">${diceBarsHTML(engine.state.rollHistory)}</div>
-    <p class="dice-stats-meta">Gold = Erwartung, Grün = tatsächlich</p>` : ''}
+    ${g.turns ? `<div class="dice-bars" role="img" aria-label="Häufigkeit der Würfelsummen: Säule = tatsächlich, Goldlinie = Erwartung">${diceBarsHTML(engine.state.rollHistory)}</div>
+    <p class="dice-stats-meta">Goldlinie = Erwartung, grüne Säule = tatsächlich</p>` : ''}
   `;
 }
 

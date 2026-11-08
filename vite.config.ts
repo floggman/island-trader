@@ -3,21 +3,89 @@ import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-function png(size: number, rgba: [number, number, number, number]): Buffer {
-  const [r, g, b, a] = rgba;
+type Color = [number, number, number];
+
+function mix(a: Color, b: Color, amount: number): Color {
+  const t = Math.max(0, Math.min(1, amount));
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
+function over(base: Color, top: Color, opacity: number): Color {
+  return mix(base, top, opacity);
+}
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * A dependency-free raster icon so Android receives real PNGs rather than a
+ * browser-only SVG. The mark is intentionally simple: a sunlit island hex and
+ * a small trading sail, both of which remain recognisable on a launcher.
+ */
+function islandIconPng(size: number, maskable = false): Buffer {
   const raw = Buffer.alloc((size * 4 + 1) * size);
+  const scale = maskable ? 0.8 : 1;
+  const hexRadius = 0.285 * scale;
+
   for (let y = 0; y < size; y++) {
     const row = y * (size * 4 + 1);
     raw[row] = 0;
     for (let x = 0; x < size; x++) {
       const i = row + 1 + x * 4;
-      const cx = x - size / 2;
-      const cy = y - size / 2;
-      const inside = Math.abs(cx) < size * 0.38 && Math.abs(cy) < size * 0.33;
-      raw[i] = inside ? 45 : r;
-      raw[i + 1] = inside ? 106 : g;
-      raw[i + 2] = inside ? 79 : b;
-      raw[i + 3] = a;
+      const px = (x + 0.5) / size;
+      const py = (y + 0.5) / size;
+      const dx = px - 0.5;
+      const dy = py - 0.5;
+      const radius = Math.hypot(dx, dy);
+
+      // Deep water, with a restrained vignette and concentric cartographic waves.
+      let color = mix([17, 66, 87], [6, 25, 39], smoothstep(0.18, 0.78, radius));
+      const wave = Math.sin(radius * 56 - dy * 9);
+      if (wave > 0.92) color = over(color, [89, 169, 180], (wave - 0.92) * 0.32);
+
+      // A warm sun sits behind the island and gives the otherwise dark icon focus.
+      const sunDistance = Math.hypot(px - 0.67, py - 0.31);
+      if (sunDistance < 0.145 * scale) {
+        color = mix([250, 203, 79], [233, 128, 54], sunDistance / (0.145 * scale));
+      }
+
+      // Pointy-top hex SDF; the outer band reads as a board tile at small sizes.
+      const qx = Math.abs(dx);
+      const qy = Math.abs(dy);
+      const hexDistance = Math.max(qx * 0.8660254 + qy * 0.5, qy) - hexRadius;
+      if (hexDistance < 0.018) {
+        color = [225, 183, 77];
+        if (hexDistance < -0.012) {
+          const islandShade = smoothstep(-hexRadius, 0, dy + dx * 0.18);
+          color = mix([87, 145, 72], [201, 178, 81], islandShade);
+
+          // Three unobtrusive resource fields, separated by a pale coast road.
+          const road = Math.min(Math.abs(dy + 0.075), Math.abs(dx + dy * 0.42));
+          if (road < 0.012) color = [230, 211, 142];
+          if (dx < -0.1 * scale && dy < 0.055 * scale) color = [60, 129, 91];
+          if (dx > 0.075 * scale && dy > 0.025 * scale) color = [193, 151, 62];
+        }
+      }
+
+      // Sailing trader: dark hull, mast and a high-contrast ivory sail.
+      const hull = dy > 0.105 * scale && dy < 0.145 * scale && Math.abs(dx) < 0.145 * scale - (dy - 0.105 * scale) * 1.5;
+      if (hull) color = [50, 47, 42];
+      const mast = Math.abs(dx + 0.008 * scale) < 0.008 * scale && dy > -0.105 * scale && dy < 0.125 * scale;
+      if (mast) color = [80, 54, 37];
+      const leftSail = dx < -0.012 * scale && dx > -0.115 * scale && dy < 0.09 * scale && dy > -0.105 * scale + (dx + 0.012 * scale) * -1.65;
+      const rightSail = dx > 0.012 * scale && dx < 0.12 * scale && dy < 0.065 * scale && dy > -0.075 * scale + (dx - 0.012 * scale) * 1.15;
+      if (leftSail || rightSail) color = [246, 239, 211];
+
+      raw[i] = color[0];
+      raw[i + 1] = color[1];
+      raw[i + 2] = color[2];
+      raw[i + 3] = 255;
     }
   }
   const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -57,11 +125,12 @@ function pwaPlugin(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const assets = Object.keys(bundle).map((name) => `./${name}`);
-      const icon192 = png(192, [12, 30, 40, 255]);
-      const icon512 = png(512, [12, 30, 40, 255]);
+      const icon192 = islandIconPng(192);
+      const icon512 = islandIconPng(512);
+      const maskableIcon512 = islandIconPng(512, true);
       this.emitFile({ type: 'asset', fileName: 'icons/icon-192.png', source: icon192 });
       this.emitFile({ type: 'asset', fileName: 'icons/icon-512.png', source: icon512 });
-      this.emitFile({ type: 'asset', fileName: 'icons/icon-maskable-512.png', source: icon512 });
+      this.emitFile({ type: 'asset', fileName: 'icons/icon-maskable-512.png', source: maskableIcon512 });
       const sfx = ['click', 'roll', 'build', 'trade', 'steal', 'card', 'toast', 'win', 'start'].map((name) => `./audio/${name}.ogg`);
       const precache = [
         ...assets.filter((name) => !name.includes('music')),

@@ -1,5 +1,5 @@
 import type { GameEngine } from '../core/game/engine';
-import { summarizeDiceRolls, summarizeResourceProduction } from '../core/game/diceStats';
+import { diceBarHeights, summarizeDiceRolls, summarizeResourceProduction } from '../core/game/diceStats';
 import { RES_ICON, RES_LABEL } from './resLabels';
 import type { ResourceType } from '../core';
 import type { DiceRollRecord } from '../core/game/types';
@@ -20,26 +20,26 @@ function pct(n: number): string {
 
 /** Histogram of dice sums (actual vs. expected), shared with the game-over screen */
 export function diceBarsHTML(history: readonly DiceRollRecord[]): string {
-  const { bySum } = summarizeDiceRolls(history);
-  const maxCount = Math.max(1, ...bySum.map((s) => s.count));
-  return bySum
-    .map((s) => {
-      const height = Math.round((s.count / maxCount) * 100);
-      const expected = Math.round(s.expectedShare * 100);
+  const summary = summarizeDiceRolls(history);
+  const bars = diceBarHeights(summary);
+  return summary.bySum
+    .map((s, i) => {
+      const { actualPct, expectedPct } = bars[i];
       const seven = s.sum === 7 ? ' dice-bar-seven' : '';
+      const expectedNote = `${pct(s.expectedShare)} erwartet`;
       return `
         <div class="dice-bar-col${seven}">
           <div class="dice-bar-count">${s.count || ''}</div>
           <div class="dice-bar-track">
-            <div class="dice-bar-expected" style="height:${expected}%"></div>
-            <div class="dice-bar-actual" style="height:${height}%"></div>
+            <div class="dice-bar-actual" style="height:${actualPct}%"></div>
+            <div class="dice-bar-expected" style="bottom:${expectedPct}%" title="${expectedNote}"
+                 aria-label="${expectedNote}"></div>
           </div>
           <div class="dice-bar-sum">${s.sum}</div>
           <div class="dice-bar-pct">${s.count ? pct(s.share) : ''}</div>
         </div>`;
     })
     .join('');
-
 }
 
 function renderDiceStats(engine: GameEngine | null): void {
@@ -91,9 +91,9 @@ function renderDiceStats(engine: GameEngine | null): void {
     : '';
 
   body.innerHTML = `
-    <p class="dice-stats-meta">${total} Würfe insgesamt · Gold = Erwartung, Grün = tatsächlich</p>
+    <p class="dice-stats-meta">${total} Würfe insgesamt · Goldlinie = Erwartung, grüne Säule = tatsächlich</p>
     ${recent}
-    <div class="dice-bars" role="img" aria-label="Häufigkeit der Würfelsummen">${bars}</div>
+    <div class="dice-bars" role="img" aria-label="Häufigkeit der Würfelsummen: Säule = tatsächlich, Goldlinie = Erwartung">${bars}</div>
     <h3>Rohstoffe</h3>
     <p class="dice-stats-meta">Produktion durch Würfel — ${res.total} Karten insgesamt</p>
     <div class="res-stats">${resRows}</div>

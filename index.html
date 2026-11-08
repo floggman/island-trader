@@ -162,6 +162,10 @@
       #fs-btn.active .fs-exit { display: block; }
       #fs-btn:active { transform: scale(0.94); }
       #fs-btn.hidden { display: none; }
+      /* Installierte PWA (Fullscreen/Standalone): kein Vollbild-Knopf. Die Klasse setzt das
+         Inline-Skript im <head>; dieselbe Entscheidung trifft detectStandaloneDisplay() in
+         src/ui/displayMode.ts. */
+      html.standalone-app #fs-btn { display: none; }
       #menu-btn {
         width: 44px;
         height: 44px;
@@ -974,11 +978,22 @@
         left: 0;
         right: 0;
         bottom: 0;
+      }
+      .dice-bar-actual {
         border-radius: 4px 4px 0 0;
       }
+      /* Erwartungswert als Linie auf DERSELBEN Achse wie die Säulen (count/Achse). Vorher stand
+         hier height: share*100 (2,8–16,7 %) hinter einer auf 100 % normierten Säule — dadurch
+         war die Goldmarkierung nie zu sehen. */
       .dice-bar-expected {
-        background: rgba(212, 175, 55, 0.28);
-        z-index: 1;
+        height: 2px;
+        /* Die Linie sitzt auf der Wertmarke: 100 % läge sonst genau auf der Oberkante und
+           würde vom overflow:hidden der Spur komplett weggeschnitten. */
+        margin-bottom: -2px;
+        border-radius: 2px;
+        background: #e8c45c;
+        box-shadow: 0 0 6px rgba(232, 196, 92, 0.65);
+        z-index: 3;
       }
       .dice-bar-actual {
         background: linear-gradient(180deg, #4a9870 0%, #2d6a4f 100%);
@@ -1437,6 +1452,24 @@
         #banner { position: fixed; top: 50%; left: 50%; width: min(calc(100vw - 2rem), 420px); max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 1.1rem 1.2rem; font-size: 1.15rem; }
       }
     </style>
+    <script>
+      // Läuft die App als installierte PWA (Fullscreen/Standalone), braucht sie keinen
+      // Vollbild-Knopf – und Chrome zeigt in so einem Fenster auch keinen Beenden-Hinweis.
+      // Muss vor dem ersten Paint passieren, deshalb hier im <head>; die Logik spiegelt
+      // detectStandaloneDisplay() aus src/ui/displayMode.ts (dort zusätzlich für die F-Taste).
+      (function () {
+        try {
+          var mq = window.matchMedia;
+          if (!mq) return;
+          if (navigator.standalone === true
+            || mq('(display-mode: standalone)').matches
+            || mq('(display-mode: minimal-ui)').matches
+            || (mq('(display-mode: fullscreen)').matches && document.fullscreenElement == null)) {
+            document.documentElement.classList.add('standalone-app');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <main>

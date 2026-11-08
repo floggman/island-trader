@@ -18,6 +18,19 @@ export interface FitResult {
   y: number;
 }
 
+/**
+ * Opening or closing a panel inside `#action-bar` (and its hint text growing/shrinking)
+ * resizes that bar constantly during play. Refitting the camera on every such resize makes
+ * the board jump under the player's eyes, so an action-bar resize only re-fits the view when
+ * the bar itself appears or disappears (game start, game over, start screen) — that is the
+ * only case where the usable board area really changes. Genuine viewport changes are handled
+ * by the container ResizeObserver, and a manually adjusted view is never re-fitted.
+ */
+export function barResizeNeedsRefit(visible: boolean, wasVisible: boolean, userAdjusted: boolean): boolean {
+  if (userAdjusted) return false;
+  return visible !== wasVisible;
+}
+
 /** Scale and camera so the board box sits inside the view minus overlays. */
 export function computeFit(
   viewW: number,

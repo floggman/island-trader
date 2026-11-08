@@ -28,6 +28,13 @@ export function countCards(cards: readonly DevCardType[]): Record<DevCardType, n
   return out;
 }
 
+/** Returns the card consumed between two hands, if exactly one was played. */
+export function removedDevCard(before: readonly DevCardType[], after: readonly DevCardType[]): DevCardType | null {
+  const beforeCounts = countCards(before);
+  const afterCounts = countCards(after);
+  return DEV_CARD_ORDER.find((type) => afterCounts[type] < beforeCounts[type]) ?? null;
+}
+
 /** Short effect text shown on the card face */
 export const DEV_CARD_SUB: Record<DevCardType, string> = {
   knight: 'Räuber verschieben',
