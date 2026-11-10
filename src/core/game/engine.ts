@@ -109,6 +109,7 @@ export class GameEngine {
       setupStep: 0,
       dice: null,
       rollHistory: [],
+      vpHistory: [{ turn: 0, points: players.map(() => 0) }],
       vertexBuildings: {},
       roadOwners: {},
       robberHex,
@@ -152,6 +153,13 @@ export class GameEngine {
     if (!Array.isArray(this.state.playerStats)) {
       this.state.playerStats = this.state.players.map(() => emptyPlayerStats());
     }
+    // Saves from before score progression existed start their chart at the saved score.
+    if (!Array.isArray(this.state.vpHistory)) {
+      this.state.vpHistory = [{
+        turn: this.state.rollHistory.length,
+        points: this.state.players.map((player) => this.totalVP(player.id)),
+      }];
+    }
     this.rng.setState(snap.rng);
     this.devDeck = snap.devDeck.slice();
     this.calmFirstRound = snap.calmFirstRound;
@@ -171,6 +179,14 @@ export class GameEngine {
   private log(msg: string): void {
     this.s.log.push(msg);
     if (this.s.log.length > 200) this.s.log.shift();
+  }
+
+  /** Add a chart point only when the score actually changed. */
+  private recordVpHistory(): void {
+    const points = this.s.players.map((player) => this.totalVP(player.id));
+    const last = this.s.vpHistory.at(-1);
+    if (last && last.points.every((point, i) => point === points[i])) return;
+    this.s.vpHistory.push({ turn: this.s.rollHistory.length, points });
   }
 
   /** Setup snake order: 0..N-1 then N-1..0 */
@@ -446,6 +462,7 @@ export class GameEngine {
       this.s.pendingSetupVertex = vertex;
     }
     this.log(`${player.name} baut eine Siedlung`);
+    this.recordVpHistory();
   }
 
   placeSetupRoad(edge: string): void {
@@ -713,6 +730,7 @@ export class GameEngine {
     this.s.vertexBuildings[vertex] = { player: player.id, city: false };
     this.log(`${player.name} baut eine Siedlung`);
     this.updateLongestRoad();
+    this.recordVpHistory();
   }
 
   buildCity(vertex: string): void {
@@ -725,6 +743,7 @@ export class GameEngine {
     player.settlementsLeft++;
     this.s.vertexBuildings[vertex].city = true;
     this.log(`${player.name} baut eine Stadt`);
+    this.recordVpHistory();
   }
 
   buyDevCard(): import('./types').DevCardType {
@@ -735,6 +754,7 @@ export class GameEngine {
     const card = this.devDeck.pop()!;
     player.newDevCards.push(card);
     this.log(`${player.name} kauft eine Entwicklungskarte`);
+    this.recordVpHistory();
     return card;
   }
 
@@ -850,6 +870,7 @@ export class GameEngine {
         this.log(`${this.s.players[next].name} hat die längste Handelsstraße!`);
       }
       this.s.longestRoadOwner = next;
+      this.recordVpHistory();
     }
   }
 
@@ -861,6 +882,7 @@ export class GameEngine {
     if (player.playedKnights > holderKnights && player.playedKnights >= 3) {
       this.s.largestArmyOwner = player.id;
       this.log(`${player.name} hat die größte Rittermacht!`);
+      this.recordVpHistory();
     }
   }
 

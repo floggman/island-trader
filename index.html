@@ -836,6 +836,17 @@
       .go-chip.dim { opacity: 0.6; }
       .go-name { display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 700; min-width: 0; }
       .go-dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(0,0,0,0.4); }
+      .vp-chart-wrap {
+        padding: 0.4rem 0.45rem 0.45rem; border-radius: 10px;
+        background: rgba(8, 20, 28, 0.45); border: 1px solid rgba(255,255,255,0.07);
+      }
+      .vp-chart { display: block; width: 100%; height: 166px; overflow: visible; }
+      .vp-chart text { fill: rgba(232, 240, 235, 0.68); font-size: 10px; font-family: var(--font-body); }
+      .vp-chart-grid { stroke: rgba(232, 196, 92, 0.55); stroke-width: 1; stroke-dasharray: 4 4; }
+      .vp-chart-axis { stroke: rgba(232, 240, 235, 0.2); stroke-width: 1; }
+      .vp-chart-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 0.7rem; padding: 0 0.15rem; font-size: 0.72rem; }
+      .vp-chart-legend span { display: inline-flex; align-items: center; gap: 0.28rem; }
+      .vp-chart-legend i { width: 0.62rem; height: 0.62rem; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.45); }
       .go-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
       .go-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
       .go-table th, .go-table td { padding: 0.28rem 0.3rem; text-align: center; white-space: nowrap; }
@@ -1434,6 +1445,7 @@
         #game-over-body .dice-bar-track { height: 64px; }
         #game-over-body .dice-bar-sum { font-size: 0.68rem; }
         #game-over-body .dice-bar-pct { font-size: 0.58rem; }
+        .vp-chart { height: 142px; }
         .go-table { font-size: 0.76rem; }
         .go-table th, .go-table td { padding: 0.24rem 0.18rem; }
         #start-backdrop {

@@ -40,6 +40,78 @@ export interface GameSummary {
   sevens: number;
 }
 
+export interface VpChartSnapshot {
+  turn: number;
+  points: number[];
+}
+
+export interface VpChartPlayer {
+  id: number;
+  name: string;
+  color: string;
+}
+
+export interface VpChartSeries {
+  player: number;
+  name: string;
+  color: string;
+  points: number[];
+}
+
+/** Converts the persisted score snapshots into one line per player. */
+export function vpChartSeries(
+  history: readonly VpChartSnapshot[],
+  players: readonly VpChartPlayer[],
+  _goal: number,
+): VpChartSeries[] {
+  return players.map((player) => ({
+    player: player.id,
+    name: player.name,
+    color: player.color,
+    points: history.map((snapshot) => snapshot.points[player.id] ?? 0),
+  }));
+}
+
+/** Compact SVG score chart for the game-over statistics screen. */
+export function vpChartHTML(
+  history: readonly VpChartSnapshot[],
+  players: readonly VpChartPlayer[],
+  goal: number,
+): string {
+  const series = vpChartSeries(history, players, goal);
+  const maxPoint = Math.max(goal, ...series.flatMap((line) => line.points), 1);
+  const width = 360;
+  const height = 166;
+  const left = 30;
+  const right = 10;
+  const top = 12;
+  const bottom = 28;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const pointCount = Math.max(1, history.length - 1);
+  const x = (index: number) => left + (index / pointCount) * plotWidth;
+  const y = (points: number) => top + (1 - points / maxPoint) * plotHeight;
+  const linePoints = (points: number[]) => points.map((point, index) => `${x(index).toFixed(1)},${y(point).toFixed(1)}`).join(' ');
+  const lines = series
+    .map((line) => `<polyline fill="none" stroke="${esc(line.color)}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${linePoints(line.points)}"/>`)
+    .join('');
+  const dots = series
+    .map((line) => line.points.map((point, index) => `<circle cx="${x(index).toFixed(1)}" cy="${y(point).toFixed(1)}" r="3" fill="${esc(line.color)}"/>`).join(''))
+    .join('');
+  const legend = series
+    .map((line) => `<span><i style="background:${esc(line.color)}"></i>${esc(line.name)}</span>`)
+    .join('');
+  const lastTurn = history.at(-1)?.turn ?? 0;
+
+  return `<div class="vp-chart-wrap"><svg class="vp-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Siegpunktentwicklung über ${lastTurn} Züge" preserveAspectRatio="none">
+    <line class="vp-chart-grid" x1="${left}" x2="${width - right}" y1="${y(goal)}" y2="${y(goal)}"/>
+    <line class="vp-chart-axis" x1="${left}" x2="${width - right}" y1="${y(0)}" y2="${y(0)}"/>
+    <text x="4" y="${y(goal) + 4}">${goal}</text><text x="17" y="${y(0) + 4}">0</text>
+    <text x="${left}" y="${height - 7}">Start</text><text text-anchor="end" x="${width - right}" y="${height - 7}">${lastTurn}. Zug</text>
+    ${lines}${dots}
+  </svg><div class="vp-chart-legend">${legend}</div></div>`;
+}
+
 /** Collects everything the game-over screen shows (pure, DOM-free). */
 export function summarizeGame(engine: GameEngine): GameSummary {
   const s = engine.state;
@@ -148,6 +220,9 @@ export function renderGameOverHTML(engine: GameEngine): string {
   return `
     <h3>Siegpunkte</h3>
     <div class="go-ranking">${ranking}</div>
+
+    <h3>Siegpunktentwicklung</h3>
+    ${vpChartHTML(engine.state.vpHistory, engine.state.players, engine.state.victoryPoints)}
 
     <h3>Ertrag durch Würfel</h3>
     <div class="go-table-wrap">

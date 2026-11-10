@@ -52,6 +52,14 @@ export interface DiceRollRecord {
   sum: number;
 }
 
+/** A score snapshot taken whenever one or more players' victory points change. */
+export interface VpHistoryEntry {
+  /** Number of dice rolls completed when this score was reached. */
+  turn: number;
+  /** Victory points indexed by player id. */
+  points: number[];
+}
+
 export interface GameState {
   board: Board;
   players: PlayerState[];
@@ -62,6 +70,8 @@ export interface GameState {
   dice: [number, number] | null;
   /** Every completed dice roll this game, in chronological order */
   rollHistory: DiceRollRecord[];
+  /** Score progression for the end-of-game chart. */
+  vpHistory: VpHistoryEntry[];
   vertexBuildings: Record<string, Building>;
   roadOwners: Record<string, number>;
   robberHex: string;
