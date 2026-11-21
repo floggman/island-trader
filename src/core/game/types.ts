@@ -114,6 +114,12 @@ export interface GameState {
   playerTradeResolvedThisTurn: boolean;
   /** Last robber steal (for animations); cleared by UI after playing */
   lastSteal: { thief: number; victim: number; resource: ResourceType } | null;
+  /** Last monopoly (for animations); cleared by UI after playing */
+  lastMonopoly: {
+    player: number;
+    resource: ResourceType;
+    from: Array<{ player: number; count: number }>;
+  } | null;
   winner: number | null;
   /** Points needed to win (classic Catan: 10) */
   victoryPoints: number;

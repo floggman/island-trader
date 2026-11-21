@@ -129,6 +129,7 @@ export class GameEngine {
       pendingTradeOffer: null,
       playerTradeResolvedThisTurn: false,
       lastSteal: null,
+      lastMonopoly: null,
       winner: null,
       victoryPoints,
       log: [`Spiel gestartet – Ziel: ${victoryPoints} Siegpunkte`],
@@ -810,13 +811,17 @@ export class GameEngine {
     this.require(idx >= 0, 'Karte nicht verfügbar');
     this.s.playedDevThisTurn = true;
     player.devCards.splice(idx, 1);
+    const from: Array<{ player: number; count: number }> = [];
     let taken = 0;
     for (const other of this.s.players) {
       if (other.id === player.id) continue;
-      taken += other.resources[resource];
+      const count = other.resources[resource];
+      if (count > 0) from.push({ player: other.id, count });
+      taken += count;
       other.resources[resource] = 0;
     }
     player.resources[resource] += taken;
+    this.s.lastMonopoly = { player: player.id, resource, from };
     this.log(`${player.name} spielt Monopol (${taken}× ${RES_LABEL[resource]})`);
   }
 

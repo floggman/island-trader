@@ -30,6 +30,7 @@ import type { Board, ResourceType } from './core/types';
 import { RESOURCES } from './core/types';
 import type { DevCardType, GameState } from './core/game/types';
 import { App } from './render/application';
+import { placeTipText } from './ui/placeTip';
 import { RES_ICON, RES_LABEL } from './ui/resLabels';
 import { createTradeHand, highlightTradeHand, resourceChoiceLabel } from './ui/tradeHand';
 import { audio } from './audio/sound';
@@ -1773,6 +1774,60 @@ function spawnTradeAnimation(): void {
   });
 }
 
+/** Monopoly: resources fly from every other player to the one who played the card */
+function spawnMonopolyAnimation(): void {
+  if (!engine) return;
+  const mono = engine.state.lastMonopoly;
+  if (!mono) return;
+  engine.state.lastMonopoly = null;
+  const transfers = mono.from.filter((entry) => entry.count > 0);
+  if (!transfers.length) return;
+
+  const scene = $('scene');
+  const to = avatarCenter(scene, mono.player);
+  if (!to) return;
+
+  beginAvatarResourceAnim();
+  for (const entry of transfers) {
+    bumpAvatarResource(entry.player, mono.resource, entry.count);
+    bumpAvatarResource(mono.player, mono.resource, -entry.count);
+  }
+
+  let batches = 0;
+  const done = () => {
+    batches -= 1;
+    if (batches <= 0) {
+      endAvatarResourceAnim();
+      if (engine) syncAvatarResources(engine);
+    }
+  };
+
+  const timing = stealFlyTiming();
+  for (const entry of transfers) {
+    const from = avatarCenter(scene, entry.player);
+    if (!from) continue;
+    batches += 1;
+    flyResourceIcons({
+      scene,
+      icon: RES_ICON[mono.resource],
+      from,
+      to,
+      count: entry.count,
+      timing,
+      onLeave: () => bumpAvatarResource(entry.player, mono.resource, -1),
+      onArrive: () => {
+        bumpAvatarResource(mono.player, mono.resource, 1);
+        avatarPulse(mono.player);
+      },
+      onComplete: done,
+    });
+  }
+  if (batches === 0) {
+    endAvatarResourceAnim();
+    syncAvatarResources(engine);
+  }
+}
+
 /** Stolen resource flies from victim avatar to thief avatar */
 function spawnStealAnimation(): void {
   if (!engine) return;
@@ -1913,6 +1968,7 @@ function afterStateChange(): void {
   spawnTradeAnimation();
   spawnPlayerTradeAnimation();
   spawnStealAnimation();
+  spawnMonopolyAnimation();
   refreshDiceStatsIfOpen();
   refreshPlayerStatusIfOpen();
   flashBoughtCards();
@@ -2175,24 +2231,14 @@ app.onMarkerHover = (id, x, y) => {
     existing?.remove();
     return;
   }
-  const lands = engine.state.board.vertexLand[id] ?? [];
-  const parts = lands.map((hk) => {
-    const hex = engine!.state.board.hexes[hk];
-    if (!hex) return '';
-    if (hex.terrain === 'desert') return 'Wüste';
-    const res = hex.terrain === 'forest' ? 'wood'
-      : hex.terrain === 'hills' ? 'brick'
-      : hex.terrain === 'pasture' ? 'sheep'
-      : hex.terrain === 'fields' ? 'wheat'
-      : hex.terrain === 'mountains' ? 'ore' : null;
-    if (!res) return hex.terrain;
-    return `${RES_ICON[res]} ${RES_LABEL[res]} ${hex.numberToken ?? ''}`.trim();
-  }).filter(Boolean);
-  const port = engine.state.board.ports.find((p) => p.vertices.includes(id));
-  if (port) parts.push(port.resource ? `Hafen ${port.ratio}:1 ${RES_LABEL[port.resource]}` : `Hafen ${port.ratio}:1`);
+  const text = placeTipText(engine.state.board, id);
+  if (!text) {
+    existing?.remove();
+    return;
+  }
   const tip = existing ?? document.createElement('div');
   tip.id = 'place-tip';
-  tip.textContent = parts.join(' · ') || 'Küste';
+  tip.textContent = text;
   tip.style.left = `${x + 14}px`;
   tip.style.top = `${y + 14}px`;
   $('scene').appendChild(tip);

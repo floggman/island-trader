@@ -418,6 +418,14 @@ describe('dev cards & victory', () => {
     engine.playMonopoly('wheat');
     expect(engine.state.players[0].resources.wheat).toBe(5);
     expect(engine.state.players[1].resources.wheat).toBe(0);
+    expect(engine.state.lastMonopoly).toEqual({
+      player: 0,
+      resource: 'wheat',
+      from: [
+        { player: 1, count: 3 },
+        { player: 2, count: 2 },
+      ],
+    });
   });
 
   it('road building grants two free roads', () => {
