@@ -1,5 +1,6 @@
 import type { Board, Hex } from '../core';
 import { BoardView, type HitObject } from './boardView';
+import { pickClosest } from './pickTarget';
 import { barResizeNeedsRefit, computeFit, type Insets } from './fitCamera';
 
 export class App {
@@ -294,10 +295,7 @@ export class App {
     if (!this.spawned) return null;
     const w = this.screenToWorld(this.pointer.x, this.pointer.y);
     const targets = this.interactive ? this.interactive.objects : this.view.hexes;
-    for (let i = targets.length - 1; i >= 0; i--) {
-      if (targets[i].hit(w.x, w.y)) return targets[i];
-    }
-    return null;
+    return pickClosest(targets, w.x, w.y);
   }
 
   private tick(now: number): void {

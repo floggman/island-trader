@@ -15,6 +15,8 @@ export const HEX_R = 1;
 export interface HitObject {
   userData: { targetId?: string; hex?: Hex };
   hit(wx: number, wy: number): boolean;
+  /** Smaller means closer. Overlapping road markers snap to the nearest edge. */
+  proximity?: (wx: number, wy: number) => number;
 }
 
 export interface Camera2D {
@@ -154,6 +156,7 @@ export class BoardView {
   private spawnFx: SpawnFx[] = [];
   private cardFx: CardFx[] = [];
   private hoverHex: Hex | null = null;
+  private roadPreview: { id: string; ax: number; ay: number; bx: number; by: number; color: string } | null = null;
   spawned = false;
 
   get markerMeshes(): HitObject[] {
@@ -263,8 +266,22 @@ export class BoardView {
   }
 
   private markerHitRadius(): number {
-    const fromPx = 22 / Math.max(8, this.pxScale);
-    return Math.min(0.5, Math.max(0.38, fromPx));
+    const fromPx = 16 / Math.max(8, this.pxScale);
+    return Math.min(0.36, Math.max(0.22, fromPx));
+  }
+
+  /** Ghost of the road that a click at the current pointer would place. */
+  setRoadPreview(edgeId: string | null, color = '#f4c95d'): void {
+    if (!edgeId) {
+      this.roadPreview = null;
+      return;
+    }
+    const marker = this.markers.find((m) => m.kind === 'edge' && m.obj.userData.targetId === edgeId);
+    if (!marker || marker.ax === undefined || marker.ay === undefined || marker.bx === undefined || marker.by === undefined) {
+      this.roadPreview = null;
+      return;
+    }
+    this.roadPreview = { id: edgeId, ax: marker.ax, ay: marker.ay, bx: marker.bx, by: marker.by, color };
   }
 
   showVertexMarkers(ids: string[], labels?: Record<string, string>): void {
@@ -279,6 +296,7 @@ export class BoardView {
         label: labels?.[id],
         obj: {
           userData: { targetId: id },
+          proximity: (wx, wy) => Math.hypot(wx - p.x, wy - p.y),
           hit: (wx, wy) => Math.hypot(wx - p.x, wy - p.y) < this.markerHitRadius(),
         },
       });
@@ -302,6 +320,7 @@ export class BoardView {
         pulse: true,
         obj: {
           userData: { targetId: id },
+          proximity: (wx, wy) => distToSegment(wx, wy, pa.x, pa.y, pb.x, pb.y),
           hit: (wx, wy) => distToSegment(wx, wy, pa.x, pa.y, pb.x, pb.y) < this.markerHitRadius(),
         },
       });
@@ -329,6 +348,7 @@ export class BoardView {
 
   clearMarkers(): void {
     this.markers = [];
+    this.roadPreview = null;
   }
 
   rollDice(d1: number, d2: number): void {
@@ -384,6 +404,7 @@ export class BoardView {
     this.drawBuildings(ctx);
     this.drawRobber(ctx);
     this.drawMarkers(ctx, now);
+    this.drawRoadPreview(ctx);
     this.drawBlockFx(ctx, now);
     this.drawSpawnFx(ctx, now);
     this.drawCardFx(ctx, now);
@@ -740,8 +761,9 @@ export class BoardView {
           ctx.fillText(m.label, 0, 0);
         }
       } else if (m.kind === 'edge' && m.ax !== undefined && m.bx !== undefined) {
-        ctx.strokeStyle = 'rgba(85, 221, 119, 0.92)';
-        ctx.lineWidth = Math.max(0.16, 8 / Math.max(8, this.pxScale)) * pulse;
+        const snapped = this.roadPreview?.id === m.obj.userData.targetId;
+        ctx.strokeStyle = snapped ? 'rgba(85, 221, 119, 0.28)' : 'rgba(85, 221, 119, 0.72)';
+        ctx.lineWidth = Math.max(0.12, 6 / Math.max(8, this.pxScale)) * (snapped ? 1 : pulse);
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(m.ax, m.ay!);
@@ -967,5 +989,23 @@ export class BoardView {
     this.spawnFx = [];
     this.cardFx = [];
     this.hoverHex = null;
+    this.roadPreview = null;
+  }
+
+  private drawRoadPreview(ctx: CanvasRenderingContext2D): void {
+    const road = this.roadPreview;
+    if (!road) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 248, 220, 0.95)';
+    ctx.lineWidth = 0.2;
+    ctx.beginPath();
+    ctx.moveTo(road.ax, road.ay);
+    ctx.lineTo(road.bx, road.by);
+    ctx.stroke();
+    ctx.strokeStyle = road.color;
+    ctx.lineWidth = 0.12;
+    ctx.stroke();
+    ctx.restore();
   }
 }

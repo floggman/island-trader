@@ -142,7 +142,7 @@
         gap: 8px;
         align-items: flex-start;
       }
-      #fs-btn {
+      #fs-btn, #start-fs-btn, #points-btn {
         width: 44px;
         height: 44px;
         padding: 0;
@@ -155,17 +155,24 @@
         backdrop-filter: blur(12px) saturate(1.15);
         cursor: pointer;
         color: #e8e4d8;
+        font-size: 1.15rem;
       }
-      #fs-btn svg { width: 20px; height: 20px; display: block; }
-      #fs-btn .fs-exit { display: none; }
-      #fs-btn.active .fs-enter { display: none; }
-      #fs-btn.active .fs-exit { display: block; }
-      #fs-btn:active { transform: scale(0.94); }
-      #fs-btn.hidden { display: none; }
+      #start-fs-btn {
+        position: absolute;
+        top: max(12px, env(safe-area-inset-top));
+        left: max(12px, env(safe-area-inset-left));
+        z-index: 2;
+      }
+      #fs-btn svg, #start-fs-btn svg { width: 20px; height: 20px; display: block; }
+      #fs-btn .fs-exit, #start-fs-btn .fs-exit { display: none; }
+      #fs-btn.active .fs-enter, #start-fs-btn.active .fs-enter { display: none; }
+      #fs-btn.active .fs-exit, #start-fs-btn.active .fs-exit { display: block; }
+      #fs-btn:active, #start-fs-btn:active, #points-btn:active { transform: scale(0.94); }
+      #fs-btn.hidden, #start-fs-btn.hidden { display: none; }
       /* Installierte PWA (Fullscreen/Standalone): kein Vollbild-Knopf. Die Klasse setzt das
          Inline-Skript im <head>; dieselbe Entscheidung trifft detectStandaloneDisplay() in
          src/ui/displayMode.ts. */
-      html.standalone-app #fs-btn { display: none; }
+      html.standalone-app #fs-btn, html.standalone-app #start-fs-btn { display: none; }
       #menu-btn {
         width: 44px;
         height: 44px;
@@ -318,7 +325,7 @@
       #dice-badge {
         position: absolute;
         top: max(12px, env(safe-area-inset-top));
-        left: calc(max(10px, env(safe-area-inset-left)) + 104px);
+        left: calc(max(10px, env(safe-area-inset-left)) + 156px);
         z-index: 15;
         height: 44px;
         display: inline-flex;
@@ -1337,9 +1344,9 @@
           font-size: 16px;
         }
         #menu-btn { width: 40px; height: 40px; }
-        #fs-btn { width: 40px; height: 40px; }
+        #fs-btn, #start-fs-btn, #points-btn { width: 40px; height: 40px; }
         #dice-badge {
-          left: calc(max(10px, env(safe-area-inset-left)) + 96px);
+          left: calc(max(10px, env(safe-area-inset-left)) + 142px);
           height: 40px;
           font-size: 0.82rem;
           padding: 0 0.65rem;
@@ -1495,6 +1502,7 @@
               <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" />
             </svg>
           </button>
+          <button id="points-btn" type="button" title="Meine Punkte (Taste P)" aria-label="Meine Punkte">🏆</button>
           <button id="menu-btn" type="button" aria-expanded="false" aria-controls="app-menu" title="Menü">
             <span class="burger" aria-hidden="true"><span></span><span></span><span></span></span>
           </button>
@@ -1550,6 +1558,14 @@
     </main>
     <div id="banner"></div>
     <div id="start-backdrop">
+      <button id="start-fs-btn" type="button" title="Vollbild (Taste F)" aria-label="Vollbild umschalten">
+        <svg class="fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+        </svg>
+        <svg class="fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+        </svg>
+      </button>
       <div id="start-modal">
         <h1 class="brand">ISLAND <em>TRADER</em></h1>
         <p class="subtitle">2D-Ansicht — siedeln, handeln, gewinnen</p>

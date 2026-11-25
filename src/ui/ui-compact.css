@@ -2,8 +2,8 @@
 /* Override-Schicht: wird nach index.html-Styles und cards.css geladen (gleiche Spezifität, später gewinnt). */
 
 /* ---------- Basis (alle Größen) ---------- */
-#fs-btn, #menu-btn { width: 38px; height: 38px; border-radius: 11px; }
-#dice-badge { height: 38px; left: calc(max(10px, env(safe-area-inset-left)) + 92px); padding: 0 .65rem; font-size: .82rem; border-radius: 11px; }
+#fs-btn, #start-fs-btn, #points-btn, #menu-btn { width: 38px; height: 38px; border-radius: 11px; }
+#dice-badge { height: 38px; left: calc(max(10px, env(safe-area-inset-left)) + 136px); padding: 0 .65rem; font-size: .82rem; border-radius: 11px; }
 #view-reset { width: 38px; height: 38px; border-radius: 11px; top: calc(max(10px, env(safe-area-inset-top)) + 46px); }
 #menu-root { gap: 6px; }
 
@@ -104,10 +104,11 @@
 /* ---------- Mobil ---------- */
 @media (max-width: 860px) {
   #menu-root { top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left)); gap: 5px; }
-  #fs-btn, #menu-btn { width: 34px; height: 34px; border-radius: 10px; }
-  #fs-btn svg { width: 17px; height: 17px; }
+  #fs-btn, #start-fs-btn, #points-btn, #menu-btn { width: 34px; height: 34px; border-radius: 10px; }
+  #fs-btn svg, #start-fs-btn svg { width: 17px; height: 17px; }
   #menu-btn .burger { width: 16px; gap: 4px; }
-  #dice-badge { top: max(6px, env(safe-area-inset-top)); left: calc(max(6px, env(safe-area-inset-left)) + 78px); height: 34px; font-size: .74rem; padding: 0 .5rem; border-radius: 10px; }
+  #points-btn { font-size: 1rem; }
+  #dice-badge { top: max(6px, env(safe-area-inset-top)); left: calc(max(6px, env(safe-area-inset-left)) + 117px); height: 34px; font-size: .74rem; padding: 0 .5rem; border-radius: 10px; }
   /* „Ansicht zurücksetzen“ unter dem eigenen Avatar (der oben links sitzt) */
   #view-reset { width: 34px; height: 34px; top: calc(max(6px, env(safe-area-inset-top)) + 122px); left: max(6px, env(safe-area-inset-left)); }
 

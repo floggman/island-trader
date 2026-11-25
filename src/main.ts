@@ -417,6 +417,7 @@ function exitMode(): void {
   document.getElementById('place-chip')?.remove();
   app.clearInteractive();
   app.view.clearMarkers();
+  app.view.setRoadPreview(null);
 }
 
 function markerLabels(ids: string[]): Record<string, string> | undefined {
@@ -427,8 +428,21 @@ function markerLabels(ids: string[]): Record<string, string> | undefined {
 }
 
 function rememberUndo(): void {
-  if (!engine || engine.isSetupTurn() || engine.state.current !== 0) return;
+  if (!engine) return;
+  const humanSetup = engine.isSetupTurn() && engine.setupPlayer() === 0;
+  const humanTurn = !engine.isSetupTurn() && engine.state.current === 0;
+  if (!humanSetup && !humanTurn) return;
   undoSnap = engine.takeSnapshot();
+}
+
+function performUndo(): void {
+  if (!engine || !undoSnap) return;
+  engine.loadSnapshot(undoSnap);
+  undoSnap = null;
+  applyDisplayColors(engine);
+  app.view.setRoadPreview(null);
+  exitMode();
+  afterStateChange();
 }
 
 function clearUndo(): void {
@@ -510,7 +524,7 @@ function enterSettlementPlacement(): void {
   app.setInteractive(app.view.markerMeshes, (obj) => {
     const id = obj.userData.targetId as string;
     confirmTouch('settlement', id, () => tryAction(() => {
-      if (!engine!.isSetupTurn()) rememberUndo();
+      rememberUndo();
       if (engine!.isSetupTurn()) engine!.placeSettlement(id);
       else engine!.buildSettlement(id);
       const spot = vertexWorld(obj.userData.targetId as string);
@@ -567,12 +581,12 @@ function enterRoadPlacement(): void {
     return;
   }
   mode = 'road';
-  info.textContent = 'Klicke einen grünen Balken für deine Straße.';
+  info.textContent = 'Die farbige Straße zeigt, wo sie beim Klick landet.';
   app.view.showEdgeMarkers(spots);
   app.setInteractive(app.view.markerMeshes, (obj) => {
     const id = obj.userData.targetId as string;
     confirmTouch('road', id, () => tryAction(() => {
-      if (!engine!.isSetupTurn()) rememberUndo();
+      rememberUndo();
       if (engine!.isSetupTurn()) engine!.placeSetupRoad(id);
       else engine!.buildRoad(id);
       const [a, b] = (obj.userData.targetId as string).split('|');
@@ -914,6 +928,11 @@ function renderHUD(): void {
     parent.appendChild(b);
     return b;
   };
+  const addUndoBtn = (parent: HTMLElement): void => {
+    if (!undoSnap || parent.querySelector('[data-undo]')) return;
+    const button = addBtn(parent, '↶ Rückgängig', performUndo, { cta: true });
+    button.dataset.undo = '1';
+  };
 
   if (s.phase === 'gameOver' || s.winner !== null) {
     const w = s.players[s.winner!];
@@ -999,7 +1018,9 @@ function renderHUD(): void {
   } else if (stealing) {
     /* Auswahl nur über die Avatar-Buttons */
   } else if (mode !== 'idle') {
-    addBtn(addGroup(true), 'Abbrechen', () => { exitMode(); renderHUD(); }, { cta: true });
+    const placement = addGroup(true);
+    addBtn(placement, 'Abbrechen', () => { exitMode(); renderHUD(); }, { cta: true });
+    addUndoBtn(placement);
   } else if (s.phase === 'setup' && isHumanTurn()) {
     if (s.pendingSetupVertex !== null) {
       addBtn(addGroup(true), '🛣️ Straße platzieren', enterRoadPlacement, { cls: 'primary', cta: true });
@@ -1148,16 +1169,7 @@ function renderHUD(): void {
           'Städte',
         ),
       });
-      if (undoSnap && s.phase === 'main') {
-        addBtn(build, '↶ Rückgängig', () => {
-          if (!engine || !undoSnap) return;
-          engine.loadSnapshot(undoSnap);
-          undoSnap = null;
-          applyDisplayColors(engine);
-          exitMode();
-          afterStateChange();
-        });
-      }
+      addUndoBtn(build);
       sheet.appendChild(build);
       box.appendChild(sheet);
     } else if (sheetTab === 'bank') {
@@ -1449,6 +1461,8 @@ function renderHUD(): void {
   } else if (s.phase === 'robber') {
     addBtn(addGroup(true), 'Räuber verschieben', enterRobberMode, { cls: 'danger', cta: true });
   }
+
+  if (undoSnap && !box.querySelector('[data-undo]')) addUndoBtn(addGroup(true));
 
   if (s.phase !== 'gameOver') $('banner').style.display = 'none';
   syncDiceBadge();
@@ -2226,6 +2240,8 @@ app.onViewAdjusted = (adjusted) => {
   if (btn) btn.hidden = !adjusted;
 };
 app.onMarkerHover = (id, x, y) => {
+  if (mode === 'road' && id && engine) app.view.setRoadPreview(id, engine.currentPlayer().color);
+  else app.view.setRoadPreview(null);
   const existing = document.getElementById('place-tip');
   if (!id || !engine || !placementAidEnabled()) {
     existing?.remove();
@@ -2324,21 +2340,25 @@ function isTypingTarget(): boolean {
 }
 
 function wireFullscreen(): void {
-  const fsBtn = document.getElementById('fs-btn');
-  if (!fsBtn) return;
+  const fsButtons = [document.getElementById('fs-btn'), document.getElementById('start-fs-btn')].filter(
+    (btn): btn is HTMLElement => btn instanceof HTMLElement,
+  );
+  if (!fsButtons.length) return;
   // Installierte PWA (Fullscreen/Standalone): kein Vollbild-Knopf und keine F-Taste – es gibt
   // dort nichts umzuschalten, und Chrome zeigt in dem Fenster auch keinen Beenden-Hinweis.
   if (detectStandaloneDisplay()) {
-    fsBtn.classList.add('hidden');
-    fsBtn.setAttribute('aria-hidden', 'true');
+    for (const btn of fsButtons) {
+      btn.classList.add('hidden');
+      btn.setAttribute('aria-hidden', 'true');
+    }
     return;
   }
   const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
   const doc = document as Document & { webkitFullscreenElement?: Element | null };
   const fsApi = typeof (root as unknown as { requestFullscreen?: unknown }).requestFullscreen === 'function'
     && typeof (document as unknown as { exitFullscreen?: unknown }).exitFullscreen === 'function';
-  const fsOn = () => fsBtn.classList.add('active');
-  const fsOff = () => fsBtn.classList.remove('active');
+  const fsOn = () => { for (const btn of fsButtons) btn.classList.add('active'); };
+  const fsOff = () => { for (const btn of fsButtons) btn.classList.remove('active'); };
   const fsApply = () => {
     const active = fsApi ? document.fullscreenElement : doc.webkitFullscreenElement;
     if (active) fsOn();
@@ -2360,10 +2380,13 @@ function wireFullscreen(): void {
       pushToast('⚠️ Vollbild wird von diesem Browser nicht unterstützt.');
     }
   };
-  fsBtn.addEventListener('click', () => {
-    audio.play('click');
-    fsToggle();
-  });
+  for (const btn of fsButtons) {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      audio.play('click');
+      fsToggle();
+    });
+  }
   document.addEventListener('fullscreenchange', fsApply);
   document.addEventListener('webkitfullscreenchange', fsApply);
   if (!fsApi) fsApply();
@@ -2417,6 +2440,12 @@ window.visualViewport?.addEventListener('scroll', onViewportChange);
     audio.play('click');
   });
   setOnHumanStatusClick(() => {
+    closeAppMenu();
+    audio.play('click');
+    openPlayerStatus();
+  });
+  document.getElementById('points-btn')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
     closeAppMenu();
     audio.play('click');
     openPlayerStatus();
