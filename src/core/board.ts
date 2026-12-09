@@ -21,7 +21,7 @@ const TERRAIN_POOL: TerrainType[] = [
   'desert',
 ] as TerrainType[];
 
-/** Number tokens in official distribution (no 7) */
+/** The 18 number tokens of the base game (no 7) */
 export const NUMBER_TOKENS = [5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3, 11];
 
 /** The 6 axial neighbor directions */
@@ -153,29 +153,18 @@ function parseVertexPos(id: string): { x: number; y: number } {
 }
 
 /**
- * Token placement order: outer ring -> middle ring -> center,
- * each ring walked clockwise by pixel angle.
+ * Fair token layout: no two red tokens (6/8) side by side and no number twice
+ * on neighbouring hexes, so no corner gets an unusually rich or poor cluster.
  */
-export function spiralOrder(): HexCoord[] {
-  const coords = landCoords().filter((c) => !(c.q === 0 && c.r === 0));
-  coords.sort((a, b) => {
-    const ringA = Math.max(Math.abs(a.q), Math.abs(a.r), Math.abs(a.q + a.r));
-    const ringB = Math.max(Math.abs(b.q), Math.abs(b.r), Math.abs(b.q + b.r));
-    if (ringA !== ringB) return ringB - ringA;
-    const angleA = Math.atan2(hexToPixel(a).y, hexToPixel(a).x);
-    const angleB = Math.atan2(hexToPixel(b).y, hexToPixel(b).x);
-    return angleB - angleA;
-  });
-  coords.push({ q: 0, r: 0 });
-  return coords;
-}
-
-function hasAdjacentRedTokens(hexes: Record<string, Hex>): boolean {
-  const isRed = (h?: Hex) => !!h?.numberToken && (h.numberToken === 6 || h.numberToken === 8);
+function hasCrowdedTokens(hexes: Record<string, Hex>): boolean {
+  const isRed = (n: number | null) => n === 6 || n === 8;
   for (const hex of Object.values(hexes)) {
-    if (!isRed(hex)) continue;
+    const n = hex.numberToken;
+    if (n === null) continue;
     for (const [dq, dr] of DIRS) {
-      if (isRed(hexes[hexKey({ q: hex.coord.q + dq, r: hex.coord.r + dr })])) return true;
+      const m = hexes[hexKey({ q: hex.coord.q + dq, r: hex.coord.r + dr })]?.numberToken ?? null;
+      if (m === null) continue;
+      if (m === n || (isRed(n) && isRed(m))) return true;
     }
   }
   return false;
@@ -189,15 +178,14 @@ export interface GenerateOptions {
 /**
  * Generates a base-game board:
  * - Shuffles terrain onto the 19 hexes
- * - Places number tokens spirally from outside inward (skipping desert)
- * - Retries until no two 6/8 tokens are adjacent
+ * - Shuffles the number tokens onto the non-desert hexes
+ * - Retries until no 6/8 and no equal numbers are adjacent
  * - Assigns the 9 harbors to alternating coastal edges
  */
 export function generateBoard(opts: GenerateOptions): Board {
   const rng = new Rng(opts.seed);
   const coords = landCoords();
   const topology = buildTopology(coords);
-  const spiral = spiralOrder();
 
   let hexes: Record<string, Hex> | null = null;
   for (let attempt = 0; attempt < 1000; attempt++) {
@@ -206,13 +194,12 @@ export function generateBoard(opts: GenerateOptions): Board {
     for (const c of coords) {
       hexes[hexKey(c)] = { coord: c, terrain: terrains.pop()!, numberToken: null };
     }
-    let tokenIdx = 0;
-    for (const c of spiral) {
+    const tokens = rng.shuffle([...NUMBER_TOKENS]);
+    for (const c of coords) {
       const hex = hexes[hexKey(c)];
-      if (hex.terrain === 'desert') continue;
-      hex.numberToken = NUMBER_TOKENS[tokenIdx++];
+      if (hex.terrain !== 'desert') hex.numberToken = tokens.pop()!;
     }
-    if (!hasAdjacentRedTokens(hexes)) break;
+    if (!hasCrowdedTokens(hexes)) break;
     hexes = null;
   }
   if (!hexes) throw new Error('Failed to generate valid board after 1000 attempts');

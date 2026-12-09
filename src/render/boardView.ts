@@ -1,6 +1,7 @@
 import type { Board, Hex, ResourceType } from '../core';
 import { hexToPixel } from '../core';
 import { RES_ICON } from '../ui/resLabels';
+import { DICE_TUMBLE_MS, DICE_TUMBLE_REDUCED_MS, diceSettleMs } from '../ui/resourceAnim';
 import {
   PORT_RIM,
   TERRAIN_COLORS,
@@ -351,17 +352,19 @@ export class BoardView {
     this.roadPreview = null;
   }
 
-  rollDice(d1: number, d2: number): void {
+  /** Starts the dice animation; returns how long to wait before acting on the result. */
+  rollDice(d1: number, d2: number): number {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.diceFx = {
       born: performance.now(),
       faces: [d1, d2],
-      tumbleMs: reduce ? 80 : 1050,
+      tumbleMs: reduce ? DICE_TUMBLE_REDUCED_MS : DICE_TUMBLE_MS,
       holdMs: reduce ? 1800 : 2400,
       fadeMs: reduce ? 180 : 420,
       spins: reduce ? [0, 0] : [3.2 + Math.random() * 0.8, -(2.8 + Math.random() * 0.8)],
       restTilt: reduce ? [0, 0] : [-0.07, 0.06],
     };
+    return diceSettleMs(reduce);
   }
 
   updateDice(now: number): void {

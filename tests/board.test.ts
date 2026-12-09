@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateBoard, spiralOrder } from '../src/core/board';
+import { generateBoard } from '../src/core/board';
 import { BoardLoadError, loadBoard, saveBoard } from '../src/core/serialize';
 import { RESOURCES, hexKey, parseHexKey } from '../src/core/types';
 
@@ -104,13 +104,36 @@ describe('board generation', () => {
   });
 });
 
-describe('spiral order', () => {
-  it('starts at outer ring, ends at center, covers all 19 hexes', () => {
-    const spiral = spiralOrder();
-    expect(spiral).toHaveLength(19);
-    const first = spiral[0];
-    expect(Math.max(Math.abs(first.q), Math.abs(first.r), Math.abs(first.q + first.r))).toBe(2);
-    expect(spiral.at(-1)).toEqual({ q: 0, r: 0 });
+describe('number tokens', () => {
+  const boards = Array.from({ length: 200 }, (_, seed) => generateBoard({ seed: seed + 1 }));
+
+  it('never puts 6/8 or two equal numbers on neighbouring hexes', () => {
+    for (const b of boards) {
+      for (const hex of Object.values(b.hexes)) {
+        if (hex.numberToken === null) continue;
+        for (const [dq, dr] of DIRS) {
+          const n = b.hexes[hexKey({ q: hex.coord.q + dq, r: hex.coord.r + dr })]?.numberToken ?? null;
+          if (n === null) continue;
+          expect(n).not.toBe(hex.numberToken);
+          if ([6, 8].includes(hex.numberToken)) expect([6, 8]).not.toContain(n);
+        }
+      }
+    }
+  });
+
+  it('shuffles the numbers instead of following a fixed order', () => {
+    // With a fixed spiral the centre hex always got the last token (11)
+    const centre = new Set(boards.map((b) => b.hexes['0,0'].numberToken).filter((n) => n !== null));
+    expect(centre.size).toBeGreaterThanOrEqual(8);
+    // Boards with the desert on the same hex still get different number layouts
+    const layouts = new Set(
+      boards
+        .filter((b) => b.hexes['0,0'].terrain === 'desert')
+        .map((b) => JSON.stringify(Object.keys(b.hexes).sort().map((k) => b.hexes[k].numberToken))),
+    );
+    const sameDesert = boards.filter((b) => b.hexes['0,0'].terrain === 'desert').length;
+    expect(sameDesert).toBeGreaterThan(3);
+    expect(layouts.size).toBe(sameDesert);
   });
 });
 

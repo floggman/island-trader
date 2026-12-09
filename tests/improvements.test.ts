@@ -43,7 +43,7 @@ describe('fit', () => {
 describe('spielstand', () => {
   it('stellt RNG, Stapel und Zustand wieder her', () => {
     const board = generateBoard({ seed: 3 });
-    const engine = new GameEngine(board, [{ name: 'A' }, { name: 'B' }], 3, { calmFirstRound: true });
+    const engine = new GameEngine(board, [{ name: 'A' }, { name: 'B' }], 3);
     const before = engine.takeSnapshot();
     const next = engine.takeSnapshot();
     expect(next.rng).toBe(before.rng);

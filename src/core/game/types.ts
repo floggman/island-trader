@@ -94,6 +94,12 @@ export interface GameState {
   blockedProduction: Record<ResourceType, number>;
   /** Per-player statistics, indexed by player id */
   playerStats: PlayerStats[];
+  /**
+   * What anyone at the table can know about each hand, indexed by player id: the expected
+   * count per resource from public events (production, trades, builds, cards). It always
+   * sums to the (public) hand size. Bots read opponents only through this.
+   */
+  publicHands: Record<ResourceType, number>[];
   /** Last bank trade (for animations); cleared by UI after playing */
   lastTrade: { player: number; give: ResourceType; receive: ResourceType; ratio: number } | null;
   /** Last player trade (for animations); cleared by UI after playing */

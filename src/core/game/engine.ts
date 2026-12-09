@@ -66,8 +66,6 @@ function makePlayer(id: number, cfg?: PlayerConfig): PlayerState {
 
 export interface GameOptions {
   victoryPoints?: number;
-  /** Hausregel: die erste 7 der Partie löst keinen Räuber aus. */
-  calmFirstRound?: boolean;
 }
 
 export interface EngineSnapshot {
@@ -75,7 +73,6 @@ export interface EngineSnapshot {
   state: GameState;
   rng: number;
   devDeck: DevCardType[];
-  calmFirstRound: boolean;
 }
 
 const RES_ICON: Record<ResourceType, string> = {
@@ -91,10 +88,8 @@ export class GameEngine {
   private rng: Rng;
   private vertexGraph = new Map<string, Array<{ vertex: string; edge: string }>>();
   private devDeck: DevCardType[] = [];
-  private calmFirstRound: boolean;
 
   constructor(board: Board, players: PlayerConfig[], seed = Date.now() >>> 0, options: GameOptions = {}) {
-    this.calmFirstRound = !!options.calmFirstRound;
     this.rng = new Rng(seed);
     this.devDeck = this.rng.shuffle([...DEV_DECK]);
     const desertEntry = Object.entries(board.hexes).find(([, h]) => h.terrain === 'desert');
@@ -124,6 +119,7 @@ export class GameEngine {
       productionTotals: emptyResources(),
       blockedProduction: emptyResources(),
       playerStats: players.map(() => emptyPlayerStats()),
+      publicHands: players.map(() => emptyResources()),
       lastTrade: null,
       lastPlayerTrade: null,
       pendingTradeOffer: null,
@@ -143,7 +139,6 @@ export class GameEngine {
       state: structuredClone(this.state),
       rng: this.rng.getState(),
       devDeck: this.devDeck.slice(),
-      calmFirstRound: this.calmFirstRound,
     };
   }
 
@@ -154,6 +149,13 @@ export class GameEngine {
     if (!Array.isArray(this.state.playerStats)) {
       this.state.playerStats = this.state.players.map(() => emptyPlayerStats());
     }
+    // Saves from before public hand tracking: nothing is known about the cards yet
+    if (!Array.isArray(this.state.publicHands)) {
+      this.state.publicHands = this.state.players.map((p) => {
+        const size = this.handCount(p.id) / RESOURCES.length;
+        return { wood: size, brick: size, sheep: size, wheat: size, ore: size };
+      });
+    }
     // Saves from before score progression existed start their chart at the saved score.
     if (!Array.isArray(this.state.vpHistory)) {
       this.state.vpHistory = [{
@@ -163,7 +165,6 @@ export class GameEngine {
     }
     this.rng.setState(snap.rng);
     this.devDeck = snap.devDeck.slice();
-    this.calmFirstRound = snap.calmFirstRound;
     this.vertexGraph = buildVertexGraph(this.state.board);
   }
 
@@ -188,6 +189,27 @@ export class GameEngine {
     const last = this.s.vpHistory.at(-1);
     if (last && last.points.every((point, i) => point === points[i])) return;
     this.s.vpHistory.push({ turn: this.s.rollHistory.length, points });
+  }
+
+  /** Public view: everybody saw `player` gain (+) or lose (-) these cards. */
+  private observe(player: number, delta: Partial<Record<ResourceType, number>>): void {
+    const view = this.s.publicHands[player];
+    for (const r of RESOURCES) view[r] += delta[r] ?? 0;
+    this.rebalancePublicHand(player);
+  }
+
+  /**
+   * Keeps the public view consistent with the real hand size, which is public.
+   * Cards lost face down (steals, discards) shrink every resource proportionally.
+   */
+  private rebalancePublicHand(player: number): void {
+    const view = this.s.publicHands[player];
+    const size = this.handCount(player);
+    for (const r of RESOURCES) if (view[r] < 0) view[r] = 0;
+    const sum = RESOURCES.reduce((total, r) => total + view[r], 0);
+    for (const r of RESOURCES) {
+      view[r] = size === 0 ? 0 : sum > 0 ? (view[r] * size) / sum : size / RESOURCES.length;
+    }
   }
 
   /** Setup snake order: 0..N-1 then N-1..0 */
@@ -354,6 +376,7 @@ export class GameEngine {
     this.require(p.resources[give] >= ratio, `Nicht genug ${RES_LABEL[give]}`);
     p.resources[give] -= ratio;
     p.resources[receive] += 1;
+    this.observe(player, { [give]: -ratio, [receive]: 1 });
     this.s.lastTrade = { player, give, receive, ratio };
     this.s.playerStats[player].bankTrades++;
     this.log(`${p.name} tauscht ${ratio}× ${RES_LABEL[give]} gegen 1× ${RES_LABEL[receive]}`);
@@ -393,6 +416,8 @@ export class GameEngine {
     this.assertPlayerTrade(from, to, give, receive);
     const fp = this.s.players[from];
     const tp = this.s.players[to];
+    const fromDelta: Partial<Record<ResourceType, number>> = {};
+    const toDelta: Partial<Record<ResourceType, number>> = {};
     for (const r of RESOURCES) {
       const g = give[r] ?? 0;
       const rc = receive[r] ?? 0;
@@ -400,7 +425,11 @@ export class GameEngine {
       fp.resources[r] += rc;
       tp.resources[r] -= rc;
       tp.resources[r] += g;
+      fromDelta[r] = rc - g;
+      toDelta[r] = g - rc;
     }
+    this.observe(from, fromDelta);
+    this.observe(to, toDelta);
     this.s.playerTradeResolvedThisTurn = true;
     this.s.playerStats[from].playerTrades++;
     this.s.playerStats[to].playerTrades++;
@@ -481,13 +510,18 @@ export class GameEngine {
   }
 
   private grantSetupResources(vertex: string, player: PlayerState): void {
+    const gained: Partial<Record<ResourceType, number>> = {};
     for (const hk of this.s.board.vertexLand[vertex]) {
       const hex = this.s.board.hexes[hk];
       if (hex.numberToken !== null) {
         const res = this.terrainResource(hex.terrain);
-        if (res) player.resources[res]++;
+        if (res) {
+          player.resources[res]++;
+          gained[res] = (gained[res] ?? 0) + 1;
+        }
       }
     }
+    this.observe(player.id, gained);
   }
 
   private advanceSetup(): void {
@@ -537,6 +571,8 @@ export class GameEngine {
       const n = amounts[r] ?? 0;
       if (n > 0) p.resources[r] -= n;
     }
+    // Discarded cards are not shown to the table
+    this.rebalancePublicHand(player);
   }
 
   private advanceDiscard(): void {
@@ -579,10 +615,7 @@ export class GameEngine {
     this.s.rollHistory.push({ player: this.s.current, dice, sum });
     this.log(`Würfel: ${dice[0]} + ${dice[1]} = ${sum}`);
 
-    if (sum === 7 && this.calmFirstRound && this.s.rollHistory.length === 1) {
-      this.log('Erste Runde: kein Räuber');
-      this.s.phase = 'main';
-    } else if (sum === 7) {
+    if (sum === 7) {
       this.sevenRolled();
     } else {
       this.distributeResources(sum);
@@ -622,6 +655,7 @@ export class GameEngine {
           continue;
         }
         this.s.players[building.player].resources[res] += amount;
+        this.observe(building.player, { [res]: amount });
         this.s.productionTotals[res] += amount;
         this.s.playerStats[building.player].produced[res] += amount;
         const existing = this.s.lastProduction.find(
@@ -687,8 +721,18 @@ export class GameEngine {
     for (const r of RESOURCES) for (let i = 0; i < v.resources[r]; i++) pool.push(r);
     const res = pool[this.rng.int(pool.length)];
     this.require(res !== undefined, 'Nichts zu stehlen');
+    // Onlookers only see a face-down card change hands: the thief gains what the
+    // victim was expected to hold, the victim shrinks evenly.
+    const victimView = this.s.publicHands[victim];
+    const victimSum = RESOURCES.reduce((total, r) => total + victimView[r], 0);
+    const thiefView = this.s.publicHands[thief.id];
+    for (const r of RESOURCES) {
+      thiefView[r] += victimSum > 0 ? victimView[r] / victimSum : 1 / RESOURCES.length;
+    }
     v.resources[res]--;
     thief.resources[res]++;
+    this.rebalancePublicHand(thief.id);
+    this.rebalancePublicHand(victim);
     this.s.lastSteal = { thief: thief.id, victim, resource: res };
     this.s.playerStats[thief.id].stealsMade++;
     this.s.playerStats[victim].stealsSuffered++;
@@ -801,6 +845,7 @@ export class GameEngine {
     player.devCards.splice(idx, 1);
     player.resources[res1]++;
     player.resources[res2]++;
+    this.observe(player.id, res1 === res2 ? { [res1]: 2 } : { [res1]: 1, [res2]: 1 });
     this.log(`${player.name} spielt Erfindung (+${RES_LABEL[res1]}, +${RES_LABEL[res2]})`);
   }
 
@@ -819,8 +864,12 @@ export class GameEngine {
       if (count > 0) from.push({ player: other.id, count });
       taken += count;
       other.resources[resource] = 0;
+      // Everybody now knows this player holds none of it
+      this.s.publicHands[other.id][resource] = 0;
+      this.rebalancePublicHand(other.id);
     }
     player.resources[resource] += taken;
+    this.observe(player.id, { [resource]: taken });
     this.s.lastMonopoly = { player: player.id, resource, from };
     this.log(`${player.name} spielt Monopol (${taken}× ${RES_LABEL[resource]})`);
   }
@@ -849,9 +898,12 @@ export class GameEngine {
     for (const [res, amount] of Object.entries(cost)) {
       this.require(p.resources[res as ResourceType] >= (amount ?? 0), `Nicht genug ${RES_LABEL[res as ResourceType]}`);
     }
+    const paid: Partial<Record<ResourceType, number>> = {};
     for (const [res, amount] of Object.entries(cost)) {
       p.resources[res as ResourceType] -= amount ?? 0;
+      paid[res as ResourceType] = -(amount ?? 0);
     }
+    this.observe(playerId, paid);
   }
 
   private updateLongestRoad(): void {
