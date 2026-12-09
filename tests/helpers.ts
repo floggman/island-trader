@@ -1,6 +1,11 @@
 import { GameEngine } from '../src/core/game/engine';
 import { RESOURCES, ResourceType } from '../src/core/types';
 
+/** Lets the public view match the real hands, as if every card had been seen being taken. */
+export function revealHands(engine: GameEngine): void {
+  engine.state.publicHands = engine.state.players.map((p) => ({ ...p.resources }));
+}
+
 /** Auto-discard for tests and bot-only simulations (including player 0). */
 export function resolveDiscards(engine: GameEngine): void {
   while (engine.state.phase === 'discard' && engine.state.discardQueue.length > 0) {

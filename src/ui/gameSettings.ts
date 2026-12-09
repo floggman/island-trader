@@ -30,7 +30,6 @@ interface StoredSettings {
   totalPlayers?: unknown;
   botPace?: unknown;
   placementAid?: unknown;
-  calmFirstRound?: unknown;
 }
 
 const PACE_MS: Record<BotPace, number> = { slow: 1200, normal: 700, fast: 250 };
@@ -61,7 +60,6 @@ function readStored(): {
   totalPlayers: number;
   botPace: BotPace;
   placementAid: boolean | null;
-  calmFirstRound: boolean;
 } {
   const fallback = {
     difficulty: DEFAULT_DIFFICULTY,
@@ -71,7 +69,6 @@ function readStored(): {
     totalPlayers: DEFAULT_TOTAL_PLAYERS,
     botPace: 'normal' as BotPace,
     placementAid: null as boolean | null,
-    calmFirstRound: false,
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -90,7 +87,6 @@ function readStored(): {
       totalPlayers,
       botPace: isPace(parsed.botPace) ? parsed.botPace : 'normal',
       placementAid: typeof parsed.placementAid === 'boolean' ? parsed.placementAid : null,
-      calmFirstRound: parsed.calmFirstRound === true,
     };
   } catch {
     /* ignore */
@@ -106,7 +102,6 @@ let playerColor: string = stored.playerColor;
 let totalPlayers: number = stored.totalPlayers;
 let botPace: BotPace = stored.botPace;
 let placementAid: boolean | null = stored.placementAid;
-let calmFirstRound = stored.calmFirstRound;
 
 function persist(): void {
   try {
@@ -120,7 +115,6 @@ function persist(): void {
         totalPlayers,
         botPace,
         placementAid,
-        calmFirstRound,
       }),
     );
   } catch {
@@ -198,11 +192,3 @@ export function setPlacementAid(next: boolean): void {
   persist();
 }
 
-export function getCalmFirstRound(): boolean {
-  return calmFirstRound;
-}
-
-export function setCalmFirstRound(next: boolean): void {
-  calmFirstRound = next;
-  persist();
-}

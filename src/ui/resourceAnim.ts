@@ -1,5 +1,14 @@
-/** Wait until the dice have settled (matches boardView rollDice max duration + buffer). */
-export const DICE_SETTLE_MS = 1450;
+/** How long the dice tumble in boardView.rollDice, with and without reduced motion. */
+export const DICE_TUMBLE_MS = 1050;
+export const DICE_TUMBLE_REDUCED_MS = 80;
+
+/**
+ * Wait after a roll before resources fly and bots continue: the tumble plus a short
+ * beat to read the result. With reduced motion the dice land at once, so the beat is short too.
+ */
+export function diceSettleMs(reducedMotion: boolean): number {
+  return reducedMotion ? DICE_TUMBLE_REDUCED_MS + 220 : DICE_TUMBLE_MS + 400;
+}
 
 export interface FlyAnimTiming {
   staggerMs: number;

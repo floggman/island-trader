@@ -8,7 +8,6 @@ import {
   botPaceMs,
   getBotDifficulty,
   getBotPace,
-  getCalmFirstRound,
   getPlayerColor,
   getPlayerName,
   getTotalPlayers,
@@ -16,7 +15,6 @@ import {
   placementAidEnabled,
   setBotDifficulty,
   setBotPace,
-  setCalmFirstRound,
   setPlacementAid,
   setPlayerColor,
   setPlayerName,
@@ -41,8 +39,8 @@ import { initPlayerStatus, openPlayerStatus, refreshPlayerStatusIfOpen } from '.
 import { DEV_CARD_INFO, DEV_CARD_ORDER, countCards, devCardHTML, removedDevCard } from './ui/devCards';
 import './ui/cards/cards.css';
 import './ui/ui-compact.css';
-import { DICE_SETTLE_MS, productionFlyTiming, stealFlyTiming, tradeFlyTiming, type FlyAnimTiming } from './ui/resourceAnim';
-import { buildAvatars, updateAvatars, avatarCenter, avatarTopCenter, avatarPulse, bumpAvatarResource, beginAvatarResourceAnim, endAvatarResourceAnim, syncAvatarResources, holdResourcesUntilProductionAnim, takeProductionHold, releaseAvatarResourceHold, isAvatarResourceAnimActive, resourceAnimEpoch, pushToast, positionToastStack, clearToasts, setOnHumanStatusClick } from './ui/avatars';
+import { productionFlyTiming, stealFlyTiming, tradeFlyTiming, type FlyAnimTiming } from './ui/resourceAnim';
+import { buildAvatars, updateAvatars, avatarCenter, avatarTopCenter, avatarPulse, beginResourceAnim, hasCardsInFlight, holdProductionForAnim, takeProductionHold, revealAvatarResources, pushToast, positionToastStack, clearToasts, setOnHumanStatusClick } from './ui/avatars';
 
 let currentBoard: Board | null = null;
 let engine: GameEngine | null = null;
@@ -255,7 +253,7 @@ function emitNewLogToasts(): void {
   if (log.length < seenLogCount) seenLogCount = 0;
   const scene = $('scene');
   for (let i = seenLogCount; i < log.length; i++) {
-    const important = /klaut dir|blockiert dein|Karten ab|möchte mit dir|Erste Runde/.test(log[i]);
+    const important = /klaut dir|blockiert dein|Karten ab|möchte mit dir/.test(log[i]);
     pushToast(log[i], important ? 4000 : undefined);
     audio.play('toast');
   }
@@ -439,6 +437,7 @@ function performUndo(): void {
   if (!engine || !undoSnap) return;
   engine.loadSnapshot(undoSnap);
   undoSnap = null;
+  resetKnownPieces();
   applyDisplayColors(engine);
   app.view.setRoadPreview(null);
   exitMode();
@@ -527,9 +526,6 @@ function enterSettlementPlacement(): void {
       rememberUndo();
       if (engine!.isSetupTurn()) engine!.placeSettlement(id);
       else engine!.buildSettlement(id);
-      const spot = vertexWorld(obj.userData.targetId as string);
-      app.view.spawnBuildFx(spot.x, spot.y, true);
-      audio.play('build');
       exitMode();
       afterStateChange();
       if (engine!.isSetupTurn() && isHumanTurn()) enterRoadPlacement();
@@ -558,9 +554,6 @@ function enterCityPlacement(): void {
     confirmTouch('city', id, () => tryAction(() => {
       rememberUndo();
       engine!.buildCity(id);
-      const spot = vertexWorld(obj.userData.targetId as string);
-      app.view.spawnBuildFx(spot.x, spot.y, true);
-      audio.play('build');
       exitMode();
       afterStateChange();
     }));
@@ -589,11 +582,6 @@ function enterRoadPlacement(): void {
       rememberUndo();
       if (engine!.isSetupTurn()) engine!.placeSetupRoad(id);
       else engine!.buildRoad(id);
-      const [a, b] = (obj.userData.targetId as string).split('|');
-      const pa = vertexWorld(a);
-      const pb = vertexWorld(b);
-      app.view.spawnBuildFx((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, false);
-      audio.play('build');
       exitMode();
       afterStateChange();
       if (engine!.isSetupTurn() && isHumanTurn()) enterSettlementPlacement();
@@ -999,6 +987,9 @@ function renderHUD(): void {
       `<div class="discard-title">Du erhältst ${formatTradeIcons(wildcardOffer.receive)}</div>` +
       `<div class="discard-title">Du gibst ${formatTradeIcons(wildcardOffer.give)}</div>`,
     );
+    // Bots price their offer without seeing your hand, so it may ask for cards you lack
+    const lacking = missingCost(0, wildcardOffer.give);
+    if (lacking) offerBox.insertAdjacentHTML('beforeend', `<div class="discard-title">Dafür fehlt dir: ${lacking}</div>`);
     box.appendChild(offerBox);
     const offerBtns = addGroup(true);
     addBtn(offerBtns, 'Annehmen', () => {
@@ -1009,7 +1000,7 @@ function renderHUD(): void {
       wildcardOffer = null;
       audio.play('trade');
       afterStateChange();
-    }, { cls: 'primary', cta: true });
+    }, { cls: 'primary', cta: true, disabled: !!lacking });
     addBtn(offerBtns, 'Ablehnen', () => {
       wildcardOffer = null;
       pushToast('Angebot abgelehnt');
@@ -1034,16 +1025,16 @@ function renderHUD(): void {
         exitMode();
         cancelDiceWait(false);
         clearUndo();
-        engine!.roll();
+        const dice = engine!.roll();
         audio.play('roll');
-        const dice = engine!.state.dice;
-        if (dice) app.view.rollDice(dice[0], dice[1]);
-        holdResourcesUntilProductionAnim(engine!);
-        afterStateChange();
+        holdProductionForAnim(engine!);
+        const settleMs = app.view.rollDice(dice[0], dice[1]);
         afterDiceSettled(() => {
-          spawnProductionAnimation();
+          spawnProductionAnimation(dice);
           if (engine?.state.phase === 'robber') enterRobberMode();
-        });
+          scheduleBot();
+        }, settleMs);
+        afterStateChange();
       });
     }, { cls: 'primary', cta: true });
     if (s.freeRoads > 0) {
@@ -1097,16 +1088,7 @@ function renderHUD(): void {
     addDock('🏦', 'Bank', 'bank');
     addDock('🤝', 'Spieler', 'trade');
     addDock('🃏', 'Karten', 'cards', { badge: s.players[pid].devCards.length || null });
-    addDock('➡️', 'Zugende', null, {
-      cls: 'primary',
-      action: () => {
-        sheetTab = '';
-        cancelDiceWait(true);
-        clearUndo();
-        engine!.endTurn();
-        afterStateChange();
-      },
-    });
+    addDock('➡️', 'Zugende', null, { cls: 'primary', action: endHumanTurn });
     box.appendChild(dock);
 
     const sheet = document.createElement('div');
@@ -1535,14 +1517,18 @@ function flyResourceIcons(opts: {
   return iconIndex;
 }
 
-function afterDiceSettled(fn: () => void): void {
+/**
+ * Runs `fn` once the dice have landed. While waiting, no bot step is scheduled,
+ * so `fn` must call scheduleBot() itself.
+ */
+function afterDiceSettled(fn: () => void, settleMs: number): void {
   if (diceWaitTimer !== null) clearTimeout(diceWaitTimer);
   diceWaitActive = true;
   diceWaitTimer = window.setTimeout(() => {
     diceWaitTimer = null;
     diceWaitActive = false;
     fn();
-  }, DICE_SETTLE_MS);
+  }, settleMs);
 }
 
 function cancelDiceWait(settleAvatars: boolean): void {
@@ -1551,7 +1537,18 @@ function cancelDiceWait(settleAvatars: boolean): void {
     diceWaitTimer = null;
   }
   diceWaitActive = false;
-  if (settleAvatars && engine) releaseAvatarResourceHold(engine);
+  if (settleAvatars) revealAvatarResources();
+}
+
+/** Ends the human's turn; shared by the dock button and the E / Enter keys. */
+function endHumanTurn(): void {
+  if (!engine) return;
+  sheetTab = '';
+  // Drop a pending dice wait, otherwise scheduleBot() would wait for a callback that never comes
+  cancelDiceWait(true);
+  clearUndo();
+  tryAction(() => engine!.endTurn());
+  afterStateChange();
 }
 
 let diceWaitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1562,46 +1559,30 @@ function bankScreenPos(scene: HTMLElement): { x: number; y: number } {
 }
 
 /** Resource icons fly from producing hexes to the receiving player's avatar */
-function spawnProductionAnimation(): void {
+function spawnProductionAnimation(dice: [number, number]): void {
   if (!engine) return;
   const scene = $('scene');
-  let iconIndex = 0;
   const held = takeProductionHold();
-  const items = held.length ? held : engine.state.lastProduction.slice();
   engine.state.lastProduction = [];
-  const epoch = resourceAnimEpoch();
 
-  const dice = engine.state.dice;
-  if (dice) {
-    const sum = dice[0] + dice[1];
-    if (sum !== 7) {
-      const blocked = engine.state.board.hexes[engine.state.robberHex];
-      if (blocked?.numberToken === sum) {
-        const pos = hexToPixel(blocked.coord);
-        app.view.spawnRobberBlock(pos.x, pos.y);
-      }
+  const sum = dice[0] + dice[1];
+  if (sum !== 7) {
+    const blocked = engine.state.board.hexes[engine.state.robberHex];
+    if (blocked?.numberToken === sum) {
+      const pos = hexToPixel(blocked.coord);
+      app.view.spawnRobberBlock(pos.x, pos.y);
     }
   }
-
-  const releaseHold = () => {
-    if (epoch !== resourceAnimEpoch()) return;
-    endAvatarResourceAnim();
-    if (engine && !isAvatarResourceAnimActive()) syncAvatarResources(engine);
-  };
-
-  if (!items.length) {
-    releaseHold();
-    return;
-  }
+  if (!held) return;
 
   const flights: Array<{
     player: number;
-    resource: (typeof items)[0]['resource'];
+    resource: ResourceType;
     amount: number;
     from: { x: number; y: number };
     to: { x: number; y: number };
   }> = [];
-  for (const p of items) {
+  for (const p of held.items) {
     const to = avatarCenter(scene, p.player);
     if (!to) continue;
     const [q, r] = p.hex.split(',').map(Number);
@@ -1615,13 +1596,14 @@ function spawnProductionAnimation(): void {
     });
   }
   if (!flights.length) {
-    releaseHold();
+    held.anim.end();
     return;
   }
 
-  const totalIcons = flights.reduce((sum, f) => sum + f.amount, 0);
+  const totalIcons = flights.reduce((total, f) => total + f.amount, 0);
   const timing = productionFlyTiming(totalIcons);
 
+  let iconIndex = 0;
   let remaining = flights.length;
   for (const f of flights) {
     iconIndex = flyResourceIcons({
@@ -1632,14 +1614,55 @@ function spawnProductionAnimation(): void {
       count: f.amount,
       timing,
       startIndex: iconIndex,
+      // Each arriving icon reveals one card, so the counter climbs with the icons
+      onArrive: () => held.anim.step(f.player, f.resource),
       onComplete: () => {
         remaining -= 1;
-        if (remaining > 0 || epoch !== resourceAnimEpoch()) return;
-        endAvatarResourceAnim();
-        if (engine && !isAvatarResourceAnimActive()) syncAvatarResources(engine);
+        if (remaining === 0) held.anim.end();
       },
     });
   }
+}
+
+/**
+ * Plays flying icons for resources that already moved in the engine. The avatars keep
+ * showing the old counts and step each card over when its icon leaves or lands.
+ */
+function flyTransfers(
+  transfers: Array<{ from: number; to: number; resource: ResourceType; count: number }>,
+  timing: FlyAnimTiming,
+): void {
+  const scene = $('scene');
+  const anim = beginResourceAnim();
+  let batches = 0;
+  const done = () => {
+    batches -= 1;
+    if (batches <= 0) anim.end();
+  };
+  for (const t of transfers) {
+    if (t.count <= 0) continue;
+    anim.hold(t.from, t.resource, -t.count);
+    anim.hold(t.to, t.resource, t.count);
+    const fromPos = avatarCenter(scene, t.from);
+    const toPos = avatarCenter(scene, t.to);
+    if (!fromPos || !toPos) continue;
+    batches += 1;
+    flyResourceIcons({
+      scene,
+      icon: RES_ICON[t.resource],
+      from: fromPos,
+      to: toPos,
+      count: t.count,
+      timing,
+      onLeave: () => anim.step(t.from, t.resource),
+      onArrive: () => {
+        anim.step(t.to, t.resource);
+        avatarPulse(t.to);
+      },
+      onComplete: done,
+    });
+  }
+  if (batches === 0) anim.end();
 }
 
 /** Resources fly between two player avatars after a player trade */
@@ -1648,76 +1671,12 @@ function spawnPlayerTradeAnimation(): void {
   const trade = engine.state.lastPlayerTrade;
   if (!trade) return;
   engine.state.lastPlayerTrade = null;
-
-  const scene = $('scene');
-  const fromPos = avatarCenter(scene, trade.from);
-  const toPos = avatarCenter(scene, trade.to);
-  if (!fromPos || !toPos) return;
-
-  beginAvatarResourceAnim();
-  const timing = tradeFlyTiming();
-  // Rewind avatar counters to pre-trade values, then step with flying icons
+  const transfers: Array<{ from: number; to: number; resource: ResourceType; count: number }> = [];
   for (const r of RESOURCES) {
-    const g = trade.give[r] ?? 0;
-    const rc = trade.receive[r] ?? 0;
-    if (g > 0) {
-      bumpAvatarResource(trade.from, r, g);
-      bumpAvatarResource(trade.to, r, -g);
-    }
-    if (rc > 0) {
-      bumpAvatarResource(trade.to, r, rc);
-      bumpAvatarResource(trade.from, r, -rc);
-    }
+    transfers.push({ from: trade.from, to: trade.to, resource: r, count: trade.give[r] ?? 0 });
+    transfers.push({ from: trade.to, to: trade.from, resource: r, count: trade.receive[r] ?? 0 });
   }
-
-  let batches = 0;
-  const done = () => {
-    batches -= 1;
-    if (batches <= 0) {
-      endAvatarResourceAnim();
-      if (engine) syncAvatarResources(engine);
-    }
-  };
-
-  for (const r of RESOURCES) {
-    const g = trade.give[r] ?? 0;
-    if (g > 0) {
-      batches += 1;
-      flyResourceIcons({
-        scene,
-        icon: RES_ICON[r],
-        from: fromPos,
-        to: toPos,
-        count: g,
-        timing,
-        onLeave: () => bumpAvatarResource(trade.from, r, -1),
-        onArrive: () => {
-          bumpAvatarResource(trade.to, r, 1);
-          avatarPulse(trade.to);
-        },
-        onComplete: done,
-      });
-    }
-    const rc = trade.receive[r] ?? 0;
-    if (rc > 0) {
-      batches += 1;
-      flyResourceIcons({
-        scene,
-        icon: RES_ICON[r],
-        from: toPos,
-        to: fromPos,
-        count: rc,
-        timing,
-        onLeave: () => bumpAvatarResource(trade.to, r, -1),
-        onArrive: () => {
-          bumpAvatarResource(trade.from, r, 1);
-          avatarPulse(trade.from);
-        },
-        onComplete: done,
-      });
-    }
-  }
-  if (batches === 0) endAvatarResourceAnim();
+  flyTransfers(transfers, tradeFlyTiming());
 }
 
 /** Give icons fly avatar→bank, receive icon flies bank→avatar */
@@ -1732,10 +1691,9 @@ function spawnTradeAnimation(): void {
   if (!avatar) return;
   const bank = bankScreenPos(scene);
 
-  beginAvatarResourceAnim();
-  // Show pre-trade counts, then leave/arrive step the counters
-  bumpAvatarResource(trade.player, trade.give, trade.ratio);
-  bumpAvatarResource(trade.player, trade.receive, -1);
+  const anim = beginResourceAnim();
+  anim.hold(trade.player, trade.give, -trade.ratio);
+  anim.hold(trade.player, trade.receive, 1);
 
   const bankMarker = document.createElement('div');
   bankMarker.className = 'res-fly bank-marker';
@@ -1754,10 +1712,7 @@ function spawnTradeAnimation(): void {
   let batches = 2;
   const done = () => {
     batches -= 1;
-    if (batches <= 0) {
-      endAvatarResourceAnim();
-      if (engine) syncAvatarResources(engine);
-    }
+    if (batches <= 0) anim.end();
   };
 
   const tradeTiming = tradeFlyTiming();
@@ -1769,7 +1724,7 @@ function spawnTradeAnimation(): void {
     to: bank,
     count: trade.ratio,
     timing: tradeTiming,
-    onLeave: () => bumpAvatarResource(trade.player, trade.give, -1),
+    onLeave: () => anim.step(trade.player, trade.give),
     onComplete: done,
   });
   flyResourceIcons({
@@ -1781,7 +1736,7 @@ function spawnTradeAnimation(): void {
     timing: tradeTiming,
     startIndex: Math.max(2, trade.ratio),
     onArrive: () => {
-      bumpAvatarResource(trade.player, trade.receive, 1);
+      anim.step(trade.player, trade.receive);
       avatarPulse(trade.player);
     },
     onComplete: done,
@@ -1794,52 +1749,10 @@ function spawnMonopolyAnimation(): void {
   const mono = engine.state.lastMonopoly;
   if (!mono) return;
   engine.state.lastMonopoly = null;
-  const transfers = mono.from.filter((entry) => entry.count > 0);
-  if (!transfers.length) return;
-
-  const scene = $('scene');
-  const to = avatarCenter(scene, mono.player);
-  if (!to) return;
-
-  beginAvatarResourceAnim();
-  for (const entry of transfers) {
-    bumpAvatarResource(entry.player, mono.resource, entry.count);
-    bumpAvatarResource(mono.player, mono.resource, -entry.count);
-  }
-
-  let batches = 0;
-  const done = () => {
-    batches -= 1;
-    if (batches <= 0) {
-      endAvatarResourceAnim();
-      if (engine) syncAvatarResources(engine);
-    }
-  };
-
-  const timing = stealFlyTiming();
-  for (const entry of transfers) {
-    const from = avatarCenter(scene, entry.player);
-    if (!from) continue;
-    batches += 1;
-    flyResourceIcons({
-      scene,
-      icon: RES_ICON[mono.resource],
-      from,
-      to,
-      count: entry.count,
-      timing,
-      onLeave: () => bumpAvatarResource(entry.player, mono.resource, -1),
-      onArrive: () => {
-        bumpAvatarResource(mono.player, mono.resource, 1);
-        avatarPulse(mono.player);
-      },
-      onComplete: done,
-    });
-  }
-  if (batches === 0) {
-    endAvatarResourceAnim();
-    syncAvatarResources(engine);
-  }
+  flyTransfers(
+    mono.from.map((entry) => ({ from: entry.player, to: mono.player, resource: mono.resource, count: entry.count })),
+    stealFlyTiming(),
+  );
 }
 
 /** Stolen resource flies from victim avatar to thief avatar */
@@ -1848,46 +1761,60 @@ function spawnStealAnimation(): void {
   const steal = engine.state.lastSteal;
   if (!steal) return;
   engine.state.lastSteal = null;
+  flyTransfers([{ from: steal.victim, to: steal.thief, resource: steal.resource, count: 1 }], stealFlyTiming());
+}
 
-  const scene = $('scene');
-  const from = avatarCenter(scene, steal.victim);
-  const to = avatarCenter(scene, steal.thief);
-  if (!from || !to) return;
+/** Board pieces the build effect has already been shown for */
+let knownPieces = new Set<string>();
 
-  beginAvatarResourceAnim();
-  bumpAvatarResource(steal.victim, steal.resource, 1);
-  bumpAvatarResource(steal.thief, steal.resource, -1);
+function pieceKeys(state: GameState): Set<string> {
+  const keys = new Set<string>();
+  for (const edge of Object.keys(state.roadOwners)) keys.add(`r:${edge}`);
+  for (const [vertex, b] of Object.entries(state.vertexBuildings)) keys.add(`${b.city ? 'c' : 's'}:${vertex}`);
+  return keys;
+}
 
-  const timing = stealFlyTiming();
+/** Start tracking pieces without effects (new game, resumed game, undo) */
+function resetKnownPieces(): void {
+  knownPieces = engine ? pieceKeys(engine.state) : new Set();
+}
 
-  flyResourceIcons({
-    scene,
-    icon: RES_ICON[steal.resource],
-    from,
-    to,
-    count: 1,
-    timing,
-    onLeave: () => bumpAvatarResource(steal.victim, steal.resource, -1),
-    onArrive: () => {
-      bumpAvatarResource(steal.thief, steal.resource, 1);
-      avatarPulse(steal.thief);
-    },
-    onComplete: () => {
-      endAvatarResourceAnim();
-      if (engine) syncAvatarResources(engine);
-    },
-  });
+/** Build effect and sound for every new road, settlement or city, whoever built it */
+function spawnNewPieceFx(): void {
+  if (!engine) return;
+  const next = pieceKeys(engine.state);
+  let built = false;
+  for (const key of next) {
+    if (knownPieces.has(key)) continue;
+    built = true;
+    const id = key.slice(2);
+    if (key.startsWith('r:')) {
+      const [a, b] = id.split('|');
+      const pa = vertexWorld(a);
+      const pb = vertexWorld(b);
+      app.view.spawnBuildFx((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, false);
+    } else {
+      const spot = vertexWorld(id);
+      app.view.spawnBuildFx(spot.x, spot.y, true);
+    }
+  }
+  knownPieces = next;
+  if (built) audio.play('build');
 }
 
 // ---------- bot scheduling ----------
 
 let botTimer: ReturnType<typeof setTimeout> | null = null;
+/** Longest a bot waits for its cards to land before it goes on anyway */
+const BOT_CARD_WAIT_MAX_MS = 2500;
+let botCardWaitStart: number | null = null;
 
 function clearBotTimer(): void {
   if (botTimer !== null) {
     clearTimeout(botTimer);
     botTimer = null;
   }
+  botCardWaitStart = null;
 }
 
 function scheduleBot(): void {
@@ -1920,9 +1847,20 @@ function botTurnTick(): void {
   if (!engine) return;
   const s = engine.state;
   if (s.winner !== null || s.current === 0 || s.pendingTradeOffer) return;
+  // A bot must not spend cards whose icons are still flying to it: its counter would
+  // drop below what it shows arriving. Wait for them to land (bounded, never a hang).
+  if (hasCardsInFlight(s.current)) {
+    const now = performance.now();
+    if (botCardWaitStart === null) botCardWaitStart = now;
+    if (now - botCardWaitStart < BOT_CARD_WAIT_MAX_MS) {
+      botTimer = setTimeout(botTurnTick, 60);
+      return;
+    }
+  }
+  botCardWaitStart = null;
   const botPlayer = s.current;
   const devCardsBefore = s.players[botPlayer].devCards.slice();
-  const diceBefore = s.dice?.join();
+  const rollsBefore = s.rollHistory.length;
   const acted = botTurnStep(engine, getBotDifficulty(), { pauseHumanTrades: true });
   const playedCard = removedDevCard(devCardsBefore, engine.state.players[botPlayer].devCards);
   if (playedCard) {
@@ -1935,22 +1873,23 @@ function botTurnTick(): void {
     });
     audio.play('card');
   }
-  const rolled = !!engine.state.dice && engine.state.dice.join() !== diceBefore;
-  if (rolled) {
+  const dice = engine.state.dice;
+  if (engine.state.rollHistory.length > rollsBefore && dice) {
     cancelDiceWait(false);
-    holdResourcesUntilProductionAnim(engine);
-  }
-  afterStateChange();
-  if (rolled && engine.state.dice) {
+    holdProductionForAnim(engine);
     audio.play('roll');
-    app.view.rollDice(engine.state.dice[0], engine.state.dice[1]);
+    const settleMs = app.view.rollDice(dice[0], dice[1]);
+    // Start the wait before afterStateChange(): its scheduleBot() must not queue the
+    // bot's next step while the dice are still rolling.
     afterDiceSettled(() => {
-      spawnProductionAnimation();
+      spawnProductionAnimation(dice);
       if (engine?.state.phase === 'robber' && engine.state.current === 0) enterRobberMode();
       scheduleBot();
-    });
+    }, settleMs);
+    afterStateChange();
     return;
   }
+  afterStateChange();
   if (!acted && engine.state.phase === 'main' && engine.state.current !== 0) {
     tryAction(() => engine!.endTurn());
     afterStateChange();
@@ -1979,6 +1918,7 @@ function afterStateChange(): void {
   );
   updateAvatars(engine);
   renderHUD();
+  spawnNewPieceFx();
   spawnTradeAnimation();
   spawnPlayerTradeAnimation();
   spawnStealAnimation();
@@ -2036,12 +1976,10 @@ function startGame(playerName: string, totalPlayers: number, victoryPoints: numb
     const name = botPool.splice(idx, 1)[0];
     return { name };
   });
-  engine = new GameEngine(currentBoard, configs, usedSeed, {
-    victoryPoints,
-    calmFirstRound: getCalmFirstRound(),
-  });
+  engine = new GameEngine(currentBoard, configs, usedSeed, { victoryPoints });
   applyDisplayColors(engine);
   clearUndo();
+  resetKnownPieces();
   lastNewDevCounts = engine.state.players.map((p) => p.newDevCards.length);
   buildAvatars($('scene'), engine);
   lastModeSignature = '';
@@ -2123,8 +2061,6 @@ function syncExtraSettings(): void {
     const aid = document.getElementById(id) as HTMLInputElement | null;
     if (aid) aid.checked = aidOn;
   }
-  const calm = document.getElementById('calm-first-round') as HTMLInputElement | null;
-  if (calm) calm.checked = getCalmFirstRound();
   syncColorSwatches();
 }
 
@@ -2167,9 +2103,10 @@ function resumeGame(): void {
     currentBoard,
     save.snapshot.state.players.map((p) => ({ name: p.name, color: p.color })),
     currentBoard.seed,
-    { victoryPoints: save.snapshot.state.victoryPoints, calmFirstRound: save.snapshot.calmFirstRound },
+    { victoryPoints: save.snapshot.state.victoryPoints },
   );
   engine.loadSnapshot(save.snapshot);
+  resetKnownPieces();
   applyDisplayColors(engine);
   setBotDifficulty(save.difficulty);
   lastNewDevCounts = engine.state.players.map((p) => p.newDevCards.length);
@@ -2231,9 +2168,6 @@ for (const id of ['menu-placement-aid', 'start-placement-aid']) {
     if (mode === 'settlement') enterSettlementPlacement();
   });
 }
-document.getElementById('calm-first-round')?.addEventListener('change', (e) => {
-  setCalmFirstRound((e.target as HTMLInputElement).checked);
-});
 
 app.onViewAdjusted = (adjusted) => {
   const btn = document.getElementById('view-reset');
@@ -2287,9 +2221,7 @@ window.addEventListener('keydown', (e) => {
     document.querySelector<HTMLButtonElement>('#actions .act-cta.primary')?.click();
   } else if ((e.key === 'e' || e.key === 'E' || e.key === 'Enter') && phase === 'main') {
     e.preventDefault();
-    clearUndo();
-    tryAction(() => engine!.endTurn());
-    afterStateChange();
+    endHumanTurn();
   } else if ((e.key === 'b' || e.key === 'B') && phase === 'main') {
     e.preventDefault();
     sheetTab = sheetTab === 'build' ? '' : 'build';

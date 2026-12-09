@@ -4,7 +4,7 @@ import { GameEngine } from '../src/core/game/engine';
 import { botSetupPlace, botTurnStep, humanAcceptsTrade, vertexScore, botCounterOffer } from '../src/core/game/bot';
 import type { BotDifficulty } from '../src/core/game/difficulty';
 import { RESOURCES } from '../src/core/types';
-import { resolveDiscards } from './helpers';
+import { resolveDiscards, revealHands } from './helpers';
 
 function playBotGame(seed: number, difficulty: BotDifficulty = 'hard'): GameEngine {
   const board = generateBoard({ seed });
@@ -150,6 +150,7 @@ describe('bot AI', () => {
     engine.state.players[0].resources.ore = 2;
     engine.state.players[0].resources.wheat = 2;
     engine.state.players[0].resources.sheep = 1;
+    revealHands(engine);
 
     expect(humanAcceptsTrade(engine, { wood: 2 }, { ore: 1 }, 'normal')).toBe(true);
     const acted = botTurnStep(engine, 'normal');
@@ -181,6 +182,7 @@ describe('bot AI', () => {
     engine.state.players[0].resources.ore = 2;
     engine.state.players[0].resources.wheat = 2;
     engine.state.players[0].resources.sheep = 1;
+    revealHands(engine);
 
     const woodBefore = engine.state.players[0].resources.wood;
     const acted = botTurnStep(engine, 'normal', { pauseHumanTrades: true });
@@ -210,6 +212,7 @@ describe('bot AI', () => {
     engine.state.players[bot].resources.sheep = 1;
     engine.state.players[bot].resources.wheat = 1;
     engine.state.players[0].resources.wood = 3;
+    revealHands(engine);
 
     const offer = botCounterOffer(engine, bot, { ore: 1 }, 'normal');
     expect(offer).not.toBeNull();
@@ -225,6 +228,7 @@ describe('bot AI', () => {
       engine.state.players[0].resources[r] = 0;
     }
     engine.state.players[0].resources.wood = 3;
+    revealHands(engine);
     expect(botCounterOffer(engine, bot, { ore: 1 }, 'normal')).toBeNull();
   });
 });

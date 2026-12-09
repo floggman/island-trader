@@ -456,10 +456,11 @@ function monopolyTarget(engine: GameEngine, me: number, difficulty: BotDifficult
   let best: ResourceType | null = null;
   let bestScore = min - 0.01;
   for (const r of RESOURCES) {
-    const held = s.players.reduce((sum, pl) => (pl.id === me ? sum : sum + pl.resources[r]), 0);
+    // Opponents' hands are hidden: estimate from what the table has seen
+    const held = s.players.reduce((sum, pl) => (pl.id === me ? sum : sum + s.publicHands[pl.id][r]), 0);
     let score = held;
-    if (difficulty === 'hard' && held > 0) {
-      const withIt = { ...p.resources, [r]: p.resources[r] + held };
+    if (difficulty === 'hard' && held >= 1) {
+      const withIt = { ...p.resources, [r]: p.resources[r] + Math.floor(held) };
       if (canPay({ resources: withIt }, COSTS.city) && cityTargetsOf(engine, me).length) score += 3;
       if (canPay({ resources: withIt }, COSTS.settlement) && engine.validSettlementSpots(me).length) {
         score += 2;
@@ -716,14 +717,25 @@ export function botAcceptsTrade(
   return playerAcceptsTrade(bot, humanWants, humanGives, difficulty);
 }
 
-/** Whether the human accepts a trade offer from a bot. */
+/**
+ * The cards a player is believed to hold, from public events only (see GameState.publicHands).
+ * Bots must use this, never `players[id].resources`, for anybody but themselves.
+ */
+export function believedHand(engine: GameEngine, player: number): { resources: Record<ResourceType, number> } {
+  const view = engine.state.publicHands[player];
+  const resources = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  for (const r of RESOURCES) resources[r] = Math.round(view?.[r] ?? 0);
+  return { resources };
+}
+
+/** Whether the bot expects the human to accept its offer (judged from the public view of their hand). */
 export function humanAcceptsTrade(
   engine: GameEngine,
   botGives: Partial<Record<ResourceType, number>>,
   botWants: Partial<Record<ResourceType, number>>,
   difficulty: BotDifficulty
 ): boolean {
-  const human = engine.state.players[0];
+  const human = believedHand(engine, 0);
   // Bots offer deals the human is likely to consider — the player still accepts or rejects.
   return playerAcceptsTrade(human, botWants, botGives, difficulty, 0.35);
 }
@@ -770,7 +782,7 @@ function tryPlayerTrade(
   if (me === human) return false;
   if (engine.state.playerTradeResolvedThisTurn || engine.state.pendingTradeOffer) return false;
   const bot = engine.state.players[me];
-  const humanP = engine.state.players[human];
+  const humanP = believedHand(engine, human);
   const goal = pickBuildGoal(engine, me, difficulty);
 
   const minGain = difficulty === 'easy' ? 1.2 : difficulty === 'normal' ? 0.6 : 0.2;
@@ -812,6 +824,7 @@ function tryPlayerTrade(
   }
 
   if (!best) return false;
+  // The engine refuses offers the human cannot pay; to the bot that is just a "no"
   if (pauseHumanTrades) {
     return attempt(() => engine.offerPlayerTrade(me, human, best.give, best.receive));
   }
@@ -832,7 +845,8 @@ export function botCounterOffer(
   const human = 0;
   if (botId === human) return null;
   const bot = engine.state.players[botId];
-  const humanP = engine.state.players[human];
+  // Ask only for what the human is believed to hold; the UI blocks offers they cannot pay
+  const humanP = believedHand(engine, human);
   const wantTotal = RESOURCES.reduce((sum, r) => sum + (humanWants[r] ?? 0), 0);
   if (wantTotal <= 0) return null;
   for (const r of RESOURCES) {

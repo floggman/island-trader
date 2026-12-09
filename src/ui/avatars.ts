@@ -64,14 +64,32 @@ export function setOnHumanStatusClick(fn: () => void): void {
 }
 
 let layer: HTMLElement | null = null;
-/** Visual resource counts (may lag engine state during fly animations) */
-let displayRes: Record<number, Record<ResourceType, number>> = {};
-/** >0 while fly animations drive the counters */
-let resourceAnimLocks = 0;
-/** Production still waiting to be shown as flying icons */
-let productionHold: Array<{ hex: string; player: number; resource: ResourceType; amount: number }> | null = null;
-/** Bumps from an older roll/trade animation must not touch the current counters */
-let animEpoch = 0;
+/** Engine whose resources the avatars show */
+let shownEngine: GameEngine | null = null;
+
+/**
+ * A running fly animation. The engine has already moved the cards; `pending` holds the
+ * part of that change the avatars do not show yet (signed, per player and resource).
+ * Avatars always show the engine count minus everything still pending, so overlapping
+ * animations and re-renders in between can never leave a counter wrong.
+ */
+interface RunningAnim {
+  pending: Map<number, Record<ResourceType, number>>;
+}
+const runningAnims = new Set<RunningAnim>();
+
+export interface ResourceAnim {
+  /** The engine changed `player`'s `resource` by `delta`; keep showing the old count for now. */
+  hold(player: number, resource: ResourceType, delta: number): void;
+  /** Show one card of a held change (its icon left or arrived). */
+  step(player: number, resource: ResourceType): void;
+  /** Show everything this animation still holds back. */
+  end(): void;
+}
+
+type ProductionItem = { hex: string; player: number; resource: ResourceType; amount: number };
+/** Dice production waiting for its fly animation */
+let productionHold: { anim: ResourceAnim; items: ProductionItem[] } | null = null;
 
 function emptyRes(): Record<ResourceType, number> {
   return { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
@@ -85,6 +103,18 @@ function isHandRevealed(playerId: number): boolean {
   return playerId === HUMAN_PLAYER_ID;
 }
 
+/** What the avatar shows: engine count minus changes whose icons are still in flight */
+function shownResources(playerId: number): Record<ResourceType, number> {
+  const bag = { ...(shownEngine?.state.players[playerId]?.resources ?? emptyRes()) };
+  for (const anim of runningAnims) {
+    const pending = anim.pending.get(playerId);
+    if (!pending) continue;
+    for (const r of RESOURCES) bag[r] -= pending[r];
+  }
+  for (const r of RESOURCES) bag[r] = Math.max(0, bag[r]);
+  return bag;
+}
+
 function paintResources(playerId?: number): void {
   if (!layer) return;
   const els =
@@ -93,7 +123,7 @@ function paintResources(playerId?: number): void {
       : ([layer.querySelector(`[data-player="${playerId}"]`) as HTMLElement | null].filter(Boolean) as HTMLElement[]);
   for (const el of els) {
     const id = Number(el.dataset.player);
-    const bag = displayRes[id] ?? emptyRes();
+    const bag = shownResources(id);
     const resEl = el.querySelector('.avatar-res') as HTMLElement | null;
     if (!resEl) continue;
     if (!isHandRevealed(id)) {
@@ -114,19 +144,8 @@ function paintResources(playerId?: number): void {
 }
 
 export function syncAvatarResources(engine: GameEngine): void {
-  displayRes = {};
-  for (const p of engine.state.players) {
-    displayRes[p.id] = { ...p.resources };
-  }
+  shownEngine = engine;
   paintResources();
-}
-
-export function bumpAvatarResource(playerId: number, resource: ResourceType, delta: number): void {
-  if (!displayRes[playerId]) displayRes[playerId] = emptyRes();
-  displayRes[playerId][resource] = Math.max(0, (displayRes[playerId][resource] ?? 0) + delta);
-  paintResources(playerId);
-  if (delta > 0 && isHandRevealed(playerId)) pulseResourceCell(playerId, resource);
-  else if (delta !== 0 && !isHandRevealed(playerId)) pulseHiddenHand(playerId);
 }
 
 function pulseResourceCell(playerId: number, resource: ResourceType): void {
@@ -153,81 +172,81 @@ function pulseHiddenHand(playerId: number): void {
   window.setTimeout(() => hand.classList.remove('bump'), 340);
 }
 
-export function beginAvatarResourceAnim(): number {
-  resourceAnimLocks++;
-  return animEpoch;
+/** Starts a fly animation whose counter changes are revealed step by step. */
+export function beginResourceAnim(): ResourceAnim {
+  const run: RunningAnim = { pending: new Map() };
+  runningAnims.add(run);
+  return {
+    hold(player, resource, delta) {
+      if (!runningAnims.has(run) || delta === 0) return;
+      const bag = run.pending.get(player) ?? emptyRes();
+      bag[resource] += delta;
+      run.pending.set(player, bag);
+      paintResources(player);
+    },
+    step(player, resource) {
+      // A finished or cancelled animation must not touch the counters any more
+      if (!runningAnims.has(run)) return;
+      const bag = run.pending.get(player);
+      if (!bag || bag[resource] === 0) return;
+      const gain = bag[resource] > 0;
+      bag[resource] += gain ? -1 : 1;
+      paintResources(player);
+      if (!isHandRevealed(player)) pulseHiddenHand(player);
+      else if (gain) pulseResourceCell(player, resource);
+    },
+    end() {
+      if (!runningAnims.delete(run)) return;
+      paintResources();
+    },
+  };
 }
 
-export function endAvatarResourceAnim(): void {
-  resourceAnimLocks = Math.max(0, resourceAnimLocks - 1);
-}
-
-export function isAvatarResourceAnimActive(): boolean {
-  return resourceAnimLocks > 0;
-}
-
-export function resourceAnimEpoch(): number {
-  return animEpoch;
-}
-
-export function bumpAvatarResourceIfCurrent(epoch: number, playerId: number, resource: ResourceType, delta: number): void {
-  if (epoch !== animEpoch) return;
-  bumpAvatarResource(playerId, resource, delta);
-}
-
-function applyProductionHold(engine: GameEngine): void {
-  displayRes = {};
-  for (const p of engine.state.players) {
-    displayRes[p.id] = { ...p.resources };
+/** Whether cards to or from `player` are still flying, so their avatar is not up to date yet. */
+export function hasCardsInFlight(player: number): boolean {
+  for (const run of runningAnims) {
+    const bag = run.pending.get(player);
+    if (bag && RESOURCES.some((r) => bag[r] !== 0)) return true;
   }
-  if (productionHold) {
-    for (const item of productionHold) {
-      const bag = displayRes[item.player];
-      if (!bag) continue;
-      bag[item.resource] = Math.max(0, (bag[item.resource] ?? 0) - item.amount);
-    }
-  }
+  return false;
+}
+
+/** Cancels every running animation and shows the engine's real counts. */
+export function revealAvatarResources(): void {
+  runningAnims.clear();
+  productionHold = null;
   paintResources();
 }
 
-/** Drop any in-flight counter animation and show the real engine totals. */
-export function releaseAvatarResourceHold(engine: GameEngine | null): void {
-  animEpoch += 1;
-  resourceAnimLocks = 0;
-  productionHold = null;
-  if (engine) syncAvatarResources(engine);
-}
-
 /**
- * Freeze avatar counters at pre-production values so they only rise when fly icons arrive.
- * Call immediately after engine.roll(), before afterStateChange()/updateAvatars.
+ * Keeps the avatar counters at their pre-roll values until the production icons land.
+ * Call right after engine.roll(), before the next render.
  */
-export function holdResourcesUntilProductionAnim(engine: GameEngine): boolean {
-  const items = engine.state.lastProduction;
-  if (!items.length) {
-    productionHold = null;
-    return false;
-  }
-  animEpoch += 1;
-  productionHold = items.map((item) => ({ ...item }));
-  resourceAnimLocks = 1;
-  applyProductionHold(engine);
-  return true;
+export function holdProductionForAnim(engine: GameEngine): void {
+  shownEngine = engine;
+  // An older production that never got its animation is shown at once
+  productionHold?.anim.end();
+  productionHold = null;
+  const items = engine.state.lastProduction.map((item) => ({ ...item }));
+  if (!items.length) return;
+  const anim = beginResourceAnim();
+  for (const item of items) anim.hold(item.player, item.resource, item.amount);
+  productionHold = { anim, items };
 }
 
-export function takeProductionHold(): Array<{ hex: string; player: number; resource: ResourceType; amount: number }> {
-  const items = productionHold ?? [];
+export function takeProductionHold(): { anim: ResourceAnim; items: ProductionItem[] } | null {
+  const held = productionHold;
   productionHold = null;
-  return items;
+  return held;
 }
 
 export function buildAvatars(container: HTMLElement, engine: GameEngine): void {
   layer?.remove();
   layer = document.createElement('div');
   layer.id = 'avatar-layer';
-  resourceAnimLocks = 0;
+  runningAnims.clear();
   productionHold = null;
-  animEpoch += 1;
+  shownEngine = engine;
   engine.state.players.forEach((p, i) => {
     const el = document.createElement('div');
     el.className = `avatar ${CORNERS[i % CORNERS.length]}`;
@@ -275,11 +294,7 @@ export function updateAvatars(engine: GameEngine): void {
   if (!layer) return;
   const s = engine.state;
   const current = s.phase === 'setup' ? engine.setupPlayer() : s.current;
-  if (productionHold) {
-    applyProductionHold(engine);
-  } else if (resourceAnimLocks === 0) {
-    syncAvatarResources(engine);
-  }
+  shownEngine = engine;
   for (const el of Array.from(layer.children) as HTMLElement[]) {
     const id = Number(el.dataset.player);
     const p = s.players[id];
