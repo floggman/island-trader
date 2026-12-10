@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -123,8 +124,18 @@ function pwaPlugin(): Plugin {
   return {
     name: 'island-trader-pwa',
     apply: 'build',
+    // Run after Vite's own HTML plugin so index.html is part of the bundle here.
+    enforce: 'post',
     generateBundle(_options, bundle) {
-      const assets = Object.keys(bundle).map((name) => `./${name}`);
+      const names = Object.keys(bundle).sort();
+      // index.html carries the main CSS inline, so its content counts as well as the hashed names.
+      const version = createHash('sha256');
+      for (const name of names) {
+        version.update(`${name}\n`);
+        const item = bundle[name];
+        if (name.endsWith('.html')) version.update(item.type === 'asset' ? item.source : item.code);
+      }
+      const assets = names.filter((name) => !name.endsWith('.html')).map((name) => `./${name}`);
       const icon192 = islandIconPng(192);
       const icon512 = islandIconPng(512);
       const maskableIcon512 = islandIconPng(512, true);
@@ -140,7 +151,6 @@ function pwaPlugin(): Plugin {
         './icons/icon-maskable-512.png',
         './',
       ];
-      const version = assets.find((name) => name.includes('index-')) ?? 'dev';
       this.emitFile({
         type: 'asset',
         fileName: 'manifest.webmanifest',
@@ -164,22 +174,71 @@ function pwaPlugin(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'sw.js',
-        source: `const CACHE=${JSON.stringify(version)};
-const ASSETS=${JSON.stringify(precache)};
-self.addEventListener('install',(event)=>{event.waitUntil(caches.open(CACHE).then((cache)=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',(event)=>{event.waitUntil(caches.keys().then((keys)=>Promise.all(keys.filter((key)=>key!==CACHE).map((key)=>caches.delete(key)))).then(()=>self.clients.claim()))});
-self.addEventListener('fetch',(event)=>{
-  if(event.request.method!=='GET')return;
-  event.respondWith(caches.match(event.request).then((hit)=>hit||fetch(event.request).then((res)=>{
-    const copy=res.clone();
-    caches.open(CACHE).then((cache)=>cache.put(event.request,copy)).catch(()=>{});
-    return res;
-  }).catch(()=>caches.match('./'))));
-});
-`,
+        source: serviceWorkerSource(`${CACHE_PREFIX}${version.digest('hex').slice(0, 12)}`, precache),
       });
     },
   };
+}
+
+/**
+ * Every cache of this app starts with this prefix. Other apps on the same
+ * origin (for example island-trader-svg) keep their own caches, so cleanup
+ * must never touch a name outside it.
+ */
+const CACHE_PREFIX = 'island-trader-2d:';
+
+/**
+ * Pages go network first, so a deploy is visible on the next load: a stale
+ * cached index.html would point at hashed JS/CSS the server no longer has.
+ * Hashed assets go cache first and are never answered with HTML.
+ */
+function serviceWorkerSource(cache: string, precache: string[]): string {
+  return `const PREFIX=${JSON.stringify(CACHE_PREFIX)};
+const CACHE=${JSON.stringify(cache)};
+const ASSETS=${JSON.stringify(precache)};
+const PAGE=new URL('./',self.location).href;
+// Earlier versions named their cache after the entry asset, e.g. "./assets/index-AbC123.js".
+const LEGACY=/^\\.\\/assets\\/index-[\\w-]+\\.(?:js|css)$/;
+// Such an unprefixed cache is ours only if it holds this app's page.
+const ownLegacy=(key)=>caches.open(key).then((c)=>c.match(PAGE)).then((hit)=>Boolean(hit));
+self.addEventListener('install',(event)=>{
+  event.waitUntil(caches.open(CACHE)
+    .then((c)=>c.addAll(ASSETS.map((url)=>new Request(url,{cache:'reload'}))))
+    .then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate',(event)=>{
+  event.waitUntil(caches.keys()
+    .then((keys)=>Promise.all(keys.map((key)=>{
+      if(key===CACHE)return;
+      if(key.startsWith(PREFIX))return caches.delete(key);
+      if(LEGACY.test(key))return ownLegacy(key).then((own)=>own&&caches.delete(key));
+    })))
+    .then(()=>self.clients.claim()));
+});
+self.addEventListener('fetch',(event)=>{
+  const req=event.request;
+  if(req.method!=='GET'||!req.url.startsWith(PAGE))return;
+  if(req.mode==='navigate'){
+    event.respondWith(fetch(req).then((res)=>{
+      if(res.ok&&(res.headers.get('content-type')||'').includes('text/html')){
+        const copy=res.clone();
+        caches.open(CACHE).then((c)=>c.put(PAGE,copy)).catch(()=>{});
+      }
+      return res;
+    }).catch(()=>caches.open(CACHE).then((c)=>c.match(PAGE)).then((hit)=>hit||Response.error())));
+    return;
+  }
+  // A server may answer a missing asset with its HTML page: pass that on, but never keep it.
+  // ignoreVary: precached entries were requested by the worker, not the page (e.g. "Vary: Origin").
+  event.respondWith(caches.open(CACHE).then((c)=>c.match(req,{ignoreVary:true}).then((hit)=>hit||fetch(req).then((res)=>{
+    if(res.status===200&&!(res.headers.get('content-type')||'').includes('text/html')){
+      const copy=res.clone();
+      c.put(req,copy).catch(()=>{});
+    }
+    return res;
+  }))));
+});
+`;
 }
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
